@@ -2,10 +2,10 @@
 
 ### 1. Project Context & Strategy
 
-* **The Context (Who & Why):** Developed for High Net Worth Individuals (HNWIs) and boutique hedge funds. These clients require a sophisticated approach because their tolerance for "hidden" risk is low, and their demand for personalized, dynamic asset allocation is high.
+* **The Context (Who & Why):** Developed for High Net Worth Individuals (HNWIs) having hedgefunds and individual private equity. These clients require a sophisticated approach because their tolerance for "hidden" risk is low, and their demand for personalized, dynamic asset allocation is high.
 * **The Problem Statement:** Traditional deterministic models fail in volatile markets. Standard "Beta" estimates can be misleading; portfolio managers needed to quantify the uncertainty behind market sensitivity to decide when to move capital into defensive positions.
-* **The Technical Solution:** I built a Probabilistic Linear Ensemble based on the Capital Asset Pricing Model (CAPM). Using Bayesian Inference (via PyMC), I generated full posterior distributions for Alpha and Beta rather than single-point estimates.
-* **The Business Outcome:** Enabled personalized "dynamic savings" triggers. For risk-averse clients, we shift into cash the moment the model shows "uncertainty" (credible intervals) widening beyond their personal threshold.
+* **The Technical Solution:** We built a Probabilistic  Ensemble based on the Capital Asset Pricing Model (CAPM). Using Bayesian Inference (via PyMC), I generated full posterior distributions for Alpha and Beta rather than single-point estimates.
+* **The Business Outcome:** Enabled personalized "dynamic savings" triggers. For risk-averse clients, it makes it easier for the portfolion manager to  shift into cash the moment the model shows "uncertainty" (credible intervals) widening beyond their personal threshold.
 
 ### 2. Objective: Quantifying Uncertainty
 This project implements a Bayesian CAPM model to quantify uncertainty in two key parameters:
