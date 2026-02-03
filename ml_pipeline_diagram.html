@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ML Pipeline Architecture</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 40px;
+            font-size: 2.5em;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        .pipeline {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .phase {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 25px;
+            border-left: 6px solid #667eea;
+        }
+        
+        .phase-title {
+            font-size: 1.3em;
+            font-weight: bold;
+            color: #2c3e50;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .phase-number {
+            background: #667eea;
+            color: white;
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9em;
+        }
+        
+        .steps {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        
+        .step {
+            background: white;
+            padding: 12px 20px;
+            border-radius: 8px;
+            border: 2px solid #e0e0e0;
+            font-size: 0.95em;
+            color: #555;
+            transition: all 0.3s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        
+        .step:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border-color: #667eea;
+        }
+        
+        .tool {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: 600;
+            border: none;
+        }
+        
+        .tool:hover {
+            transform: translateY(-3px) scale(1.05);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .arrow {
+            text-align: center;
+            color: #667eea;
+            font-size: 2em;
+            margin: 5px 0;
+        }
+        
+        .legend {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .legend-box {
+            width: 30px;
+            height: 30px;
+            border-radius: 5px;
+        }
+        
+        .legend-tool {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .legend-step {
+            background: white;
+            border: 2px solid #e0e0e0;
+        }
+        
+        .flow-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #666;
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 ML Pipeline Architecture</h1>
+        
+        <div class="pipeline">
+            <!-- Phase 1: Data Management -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">1</div>
+                    Data Management & Versioning
+                </div>
+                <div class="steps">
+                    <div class="step">Data Collection</div>
+                    <div class="step tool">DVC / S3 Versioning</div>
+                    <div class="step">Data Cleaning</div>
+                    <div class="step">Feature Engineering</div>
+                    <div class="step">Data Splitting</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 2: Model Development -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">2</div>
+                    Model Development & Training
+                </div>
+                <div class="steps">
+                    <div class="step tool">Git (Code Versioning)</div>
+                    <div class="step">Model Training</div>
+                    <div class="step tool">Optuna (Hyperparameter Tuning)</div>
+                    <div class="step">Model Evaluation</div>
+                    <div class="step tool">SHAP/LIME (Explainability)</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 3: Model Validation & Versioning -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">3</div>
+                    Model Validation & Versioning
+                </div>
+                <div class="steps">
+                    <div class="step">Model Validation</div>
+                    <div class="step">Model Serialization</div>
+                    <div class="step tool">MLflow (Model Versioning)</div>
+                    <div class="step tool">Git LFS (Large Files)</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 4: Containerization -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">4</div>
+                    Containerization & Registry
+                </div>
+                <div class="steps">
+                    <div class="step tool">Docker (Containerization)</div>
+                    <div class="step">API Development</div>
+                    <div class="step tool">Artifactory (Image Registry)</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 5: CI/CD -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">5</div>
+                    CI/CD Pipeline
+                </div>
+                <div class="steps">
+                    <div class="step tool">Jenkins (CI)</div>
+                    <div class="step">Build & Test</div>
+                    <div class="step">Push to Artifactory</div>
+                    <div class="step tool">Spinnaker (CD)</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 6: Deployment & Testing -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">6</div>
+                    Deployment & A/B Testing
+                </div>
+                <div class="steps">
+                    <div class="step tool">Spinnaker (Canary/Blue-Green)</div>
+                    <div class="step">A/B Testing (Traffic Split)</div>
+                    <div class="step tool">AWS (ECS/EKS/Lambda)</div>
+                    <div class="step">Production Deployment</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 7: Monitoring -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">7</div>
+                    Monitoring & Analysis
+                </div>
+                <div class="steps">
+                    <div class="step tool">AWS CloudWatch</div>
+                    <div class="step">Metrics & Logging</div>
+                    <div class="step">A/B Test Analysis</div>
+                    <div class="step">Statistical Significance</div>
+                    <div class="step tool">SHAP/LIME (Prediction Explanation)</div>
+                </div>
+            </div>
+            
+            <div class="arrow">↓</div>
+            
+            <!-- Phase 8: Decision & Retraining -->
+            <div class="phase">
+                <div class="phase-title">
+                    <div class="phase-number">8</div>
+                    Decision & Continuous Learning
+                </div>
+                <div class="steps">
+                    <div class="step">Winner Selection / Rollback</div>
+                    <div class="step">Full Rollout</div>
+                    <div class="step">Model Retraining Trigger</div>
+                </div>
+                <div class="flow-indicator">
+                    ↩️ Feedback loop to Phase 1 for retraining
+                </div>
+            </div>
+        </div>
+        
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-box legend-tool"></div>
+                <span><strong>Tools & Platforms</strong></span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-box legend-step"></div>
+                <span><strong>Pipeline Steps</strong></span>
+            </div>
+        </div>
+        
+        <div style="margin-top: 30px; padding: 20px; background: #e8f5e9; border-radius: 10px; border-left: 5px solid #4caf50;">
+            <h3 style="color: #2e7d32; margin-bottom: 10px;">🔄 Complete Traceability</h3>
+            <p style="color: #555; line-height: 1.6;">
+                <strong>Reproducibility Formula:</strong> Data Version (DVC) + Code Version (Git) + Model Version (MLflow) + Docker Image (Artifactory) = Full reproduction of any production prediction
+            </p>
+        </div>
+    </div>
+</body>
+</html>
