@@ -1,0 +1,765 @@
+-----------------------------------Start Notes Quizzes
+ML Topics
+-----------------------------------
+stats basics
+kernel density
+MLE vs MAP
+no free lunch theorem -- state no universal model
+matplotlib, seaborn basics(from safari online)
+
+maths 
+numpy broadcasting
+singular Value decomposition svd
+multinomial distribution 
+Expected value
+Deterministic
+Taylor Series
+Eigen Vectors, covariance matrix
+kernel trick
+Lagrange
+Gaussian Mixture models
+Partitioned Gaussian
+
+machine learning
+-----------------------------------
+How do you assess regression models?
+model explainability using LIME and SHAP?
+A/B Testing
+bias and variance trade off
+bootstrap and bagging, ensemble
+confusion matrix
+curse of dimensionality
+dimensionality reduction
+Exploding and Vanishing Gradient
+Feature Scaling
+Feature Selection Techniques in Machine Learning
+Correlation-based Feature Selection
+feature importance 
+gradient descent
+GPU
+Hessian
+closed form solution 
+hinge loss
+hyperparameters tuning methods
+K-Fold
+cross entropy
+K Means and Silhouette Score for Clustering.
+Label encoding ordinal vs label encoding
+loss or Error or Cost function
+optimization
+What is Occam's razor? How is this used?
+parametric-and-nonparametric-models-in-machine-learning
+pipeline
+roc-auc, accuracy paradox
+stochastic GD
+sub-gradients
+Techniques to handle imbalance data
+LASSO regression is equivalent to the MAP estimator in Bayesian linear regression
+with the prior on βi given by
+Gestalt's principles
+Can you provide an example of an app for non-negative matrix factorization?
+
+Dropout is a technique where random neurons are “dropped” (ignored) during training to prevent overfitting. It forces the network to be more robust and not rely too heavily on specific neurons.
+
+probabilistic machine learning
+machine learning in finance
+Hedging in machine learning finance
+conjugate prior
+Monte-Carlo
+Markov Chains
+probabilistic Graph model
+timeseries
+State-space modeling
+Graph ML
+
+ML system Design
+-----------------------------------
+Cold-start
+Cosine Similarity vs Euclidean Similarity
+matrix factorization
+Content Filtering vs Collaborative Filtering 
+KL divergence for Data drift 
+Anamoly Detection
+Recommendation systems
+Learning To Rank(LTR)
+pointwise pairwise listwise
+Fraud Detection Model
+
+deep learning 
+-----------------------------------
+convergence algorithm for perceptron
+very good summary of gradient for deep learning https://www.youtube.com/watch?v=gupSH0MU7vs&list=PLZ2ps__7DhBZVxMrSkTIcG6zZBDKUXCnM
+contours
+deep learning Algorithms
+
+LLM and RAG
+-----------------------------------
+The structure of Q&A is far more brief; the more instruction you give for such a simple problem, the less accurate the LLM is going to be (too much information)(feedback on assigment 4 few shot prompting).
+dynamic prompt injection is also an industry standard recently
+the way you evaluate would be to start off with prompts , for evaluation you try Eval, then explicit, human-defined rubric(industry standard) and lastly llm as judge.
+Eval Frameworks like OpenAI Evals, RAGAS (for RAG specifically), or LangSmith Evaluators.
+embedding,prompt engineering,Peft, fine-tuning (LoRA), and agent patterns (planning, tools, memory)
+AgentSkills
+llm rubric based evaluation
+RAG evals
+Agent evals
+LangSmith/Ragas/DeepEval
+Prompt optimization
+Feedback pipelines
+AI monitoring/observability
+Pydantic
+GraphRAG
+Langchain Semantic Cache for llm
+RAG evaluation + adaptive fine-tuning loop
+LLM Prompt to SQL
+Guardrail-AI python framework with several validators like PII, prompt injection, hallucination prevention etc.
+hexagonal architecture principals in AI Agent Development
+LlamaIndex
+Embeddings and Vector Management
+GAI Orchestration Layer
+GAI Grounding Layer
+Response Filtering
+Orchestration Frameworks
+Semantic Kernel
+
+----------------------------
+Chase Travel Agent llm usecase
+Amazon Bedrock → Runs the LLM (generation, chat, embeddings depending on model). Core GenAI inference layer.
+Amazon OpenSearch Service → Stores embeddings + enables vector search for RAG (retrieval-augmented generation).
+Amazon Kinesis → Streams real-time data (user queries, logs, events) into the GenAI pipeline.
+Amazon DynamoDB → Stores session state, chat history, metadata, or prompt configs.
+Amazon Comprehend → Pre/post-processing: PII detection, content filtering before sending to LLM.
+Amazon Simple Email Service → Sends GenAI outputs via email (reports, summaries, alerts).
+Amazon Simple Notification Service → Triggers workflows/alerts (e.g., when GenAI job completes).
+Amazon S3 → Stores training data, documents for RAG, logs, and model artifacts.
+This is essentially a RAG-based GenAI architecture: S3 (data) → OpenSearch (retrieval) → Bedrock (LLM) + DynamoDB (state) with Kinesis/SNS/SES for flow + Comprehend for safety.
+
+interview question:
+AMAZON COMPREHEND FOR SAFETY IN RAG APPLICATIONS
+=================================================
+
+In a RAG (Retrieval-Augmented Generation) application, saying that Amazon Comprehend is used for "safety" usually means it is acting as a content
+inspection and governance layer before data reaches the LLM or before responses are shown to users.
+
+Think of it as:
+User Query -> Safety Check -> Retrieval -> LLM -> Safety Check -> Response
+
+Amazon Comprehend is an NLP service that can:
+- detect PII
+- classify sensitive text
+- identify entities
+- detect toxic or unsafe content
+- analyze sentiment
+- categorize documents
+
+RAG scenario
+retriever = store.as_retriever(
+    search_type="similarity_score_threshold",
+    search_kwargs={"k": 5, "score_threshold": 0.7}
+)
+
+SEARCH TYPES
+============================================================
+Type                        | Parameters              | Best For                              | Avoid When
+----------------------------|-------------------------|---------------------------------------|----------------------------------
+similarity                  | k                       | Simple retrieval, closest match       | Results are redundant/repetitive
+mmr                         | k, fetch_k, lambda_mult | Diverse results, avoid repetition     | You only want single best match
+similarity_score_threshold  | k, score_threshold      | Quality control, reject bad matches   | Embeddings aren't well calibrated
+
+
+COMMON JARGON
+============================================================
+Term            | Means
+----------------|--------------------------------------------------------------
+Semantic search | Finding results by meaning, not keywords
+Embedding dist  | How far apart two vectors are in embedding space
+Cosine sim      | Math used to measure that distance (0 to 1)
+Top-k retrieval | Return the k most similar chunks
+MMR             | Maximum Marginal Relevance — balances relevance + diversity
+Score threshold | Minimum similarity score to accept a result
+fetch_k         | Candidate pool size before MMR reranking
+lambda_mult     | MMR knob — 1.0 = pure similarity, 0.0 = pure diversity
+Recall          | How many relevant results you got back
+Precision       | How many of your results were actually relevant
+
+
+
+ For full-stack AI engineers, the roadmap is less about model theory and more about production basics. A few things that actually matter imo:
+    Data infrastructure — get comfortable with message queues, APIs, and knowing the tradeoffs between different data storage (S3, SQL like Postgres, NoSQL like MongoDB, VectorDB like Milvus, etc.). When to use each matters more than knowing how to use them. For resources, I recommend the book Designing Data-Intensive Applications (which a former coworker recommended to me) — you don’t need to read it cover to cover, just jump to the chapters covering areas you’re weakest in.
+    Architecting under constraints — real projects have budget and latency limits. Know when a smaller cheaper model beats a frontier one and how to design around those tradeoffs.
+    Observability — monitor outputs, evaluate prompt performance, catch issues before users do. Most tutorials skip this entirely but it’s critical once you’re in production.
+    Think in impact — the jump to senior comes from framing your work around outcomes, not tools. Not “I integrated a vector DB” but “I cut retrieval latency by 40% which unblocked the product launch.” Every technical decision should tie back to a measurable result.
+    Don’t skip the glue work — auth, rate limiting, error handling, graceful degradation. Unglamorous but it’s what separates a demo from something production-ready.
+
+--------------------------------------------------------------------------------------------------------
+
+_____
+MLOps
+_____
+Skills:
+Sagemaker
+Amazon Bedrock
+Amazon Databricks
+MLFlow
+Optuna
+Langsmith
+
+GPU          	          | 	AWS Instance             	   | Best Use Case
+--------------+---------------------------+--------------------------------------------------------------
+T4           		  | g4dn.xlarge            		   | Simple Bayesian models (Bayesian linear / logistic), low sampling
+L4         		  | g5.xlarge                		   | Bayesian inference at scale (posterior predictive, uncertainty)
+A10         		  | g5.2xlarge / g5.4xlarge  	           | Bayesian deep learning, larger models, higher batch sizes
+A100          		  | p4d / p5                 		   | Heavy MCMC, Bayesian neural nets, online retraining
+Inferentia2               | inf2.xlarge               	           | Deterministic inference (no sampling)
+
+
+
+Below are the main topics? Develop and implement robust MLOps pipeline to support the deployment, monitoring, and lifecycle management of AI/ML models in production environments
+MLflow, SageMaker 
+Git → Jenkins → MLflow → Artifactory → Spinnaker → SageMaker/K8s → Monitoring 
+Things like how to avoid git commit for every experiment or run
+Bayesian Optimization Techniques for Hyperparameter Tuning using libraries like Optuna or Hyperopt and how to integrate with MLFlow
+Understand the difference between gradient descent and Bayesian optimization for modeling.
+Additional areas to cover i.e., drift, performance, outliers, and quality.
+    Drift refers to the changes in the underlying patterns of the data over time.
+    Performance indicates how well your model is doing its job.
+    Outliers are unusual data points that are significantly different from other data, which could affect the model's performance.
+    Quality refers to the overall effectiveness, efficiency, and accuracy of the model.
+
+
+Challenges in MLOps:
+1) MLFlow Sagemaker integration:
+	MLflow allows data science teams to create, manage, analyze, and compare machine learning experiments. MLflow SageMaker integration was made available by AWS in the recent months, and we have MLflow support as a first-class citizen in SageMaker offering.In the past, ML teams used to manage their own MLflow REST endpoints via EC2, EKS, ECS computes in an ad-hoc manner, which was independent from SageMaker hosting. However, with MLflow SageMaker native integration, the overhead of managing additional infrastructure for MLflow infrastructure is taken away. This saves thousands of dollars and human hearts from managing this additional infrastructure.
+
+2)Have hyperparameters as part of config server.
+
+3) Challenge: how to avoid git commit for every experiment or run?
+	If you require a Git commit for every experiment run, the repo gets noisy and unmanageable. The trick is to separate “source code versioning” (Git) from “experiment tracking” (MLflow/DVC/etc.).
+
+What is your typical production environment gpu?
+Is it only 1 model or how many models? Usually hybrid models in prod
+How many features does your model have?
+Versioning for both code and data for traceability and reproduce error
+
+Mitigated performance decay by deploying a KL Divergence-based monitoring system to detect distribution shifts, maintaining a X% prediction accuracy in live environments
+
+
+Sagemaker
+A variety of logs are recorded. The #metrics logs allow you to monitor various metrics as the training progresses. For example, in the image above the bottom #metrics logs report the train_mse_objective metrics, which you can use to monitor the algorithms progress in minimizing the mean squared error (MSE) loss function. Gradually over time you should see the max values decreases as the training improves the model. You will also see model update message as follows:
+
+the test_score mse_objective which measures the model performance on the test data that is not used during training, and time metrics for different stages of the training process. The test mse_objective is approximately 163. Since MSE is a squared error, you can interpret the square root of the MSE as a kind of average error. The square root of the MSE is approximately 12.7 minutes in this case.
+
+MLFlow:
+Hyperparameter tuning 
+Use Bayesian optimization. 
+Library optuna.
+integrate with MLFlow
+MLFlow experiment tracking with OpenAI models
+
+
+
+Databricks (Think Databricks → handles big data, distributed ML, and model training and hyperparameter tuning using powerful databricks clusters)
+Bedrock
+Sagemaker vs Vertex AI vs Databricks (all different vendors with same objective)
+optuna
+mlflow
+
+Topics to focus on Databricks as a ML Engineer
+Databricks Basics
+Workspace navigation, clusters, notebooks
+DBFS (Databricks File System) basics
+Jobs and scheduling
+2. Data Engineering
+Apache Spark fundamentals: DataFrames, transformations, actions
+Reading/writing data: CSV, Parquet, Delta Lake
+Delta Lake concepts: ACID transactions, schema enforcement, time travel
+Data pipelines: ETL/ELT in Databricks
+3. Machine Learning
+Training models on large datasets using Spark MLlib or ML frameworks (scikit-learn, XGBoost, PyTorch, TensorFlow)
+Distributed model training
+Hyperparameter tuning & experiment tracking (MLflow)
+Model versioning and registry
+4. Integration & Automation
+Git integration & CI/CD pipelines
+Databricks jobs & workflows for scheduled pipelines
+Calling external APIs (e.g., Amazon Bedrock for inference)
+5. Performance & Optimization
+Cluster types & autoscaling
+Optimizing Spark jobs & caching
+Delta Lake performance tips
+
+
+
+Visualization:
+------------------
+What are the Gestalt's principles in visualization?
+Matplotlib is a comprehensive library for creating static, animated, and interactive visualizations in Python
+Seaborn harnesses the power of matplotlib to create beautiful charts in a few lines of code. The key difference is Seaborn's default styles and color palettes, which are designed to be more aesthetically pleasing and modern. Since Seaborn is built on top of matplotlib, you'll need to know matplotlib to tweak Seaborn's defaults.
+plotly is an interactive, open-source, and browser-based graphing library for Python Built on top of plotly.js, plotly.py is a high-level, declarative charting library. plotly.js ships with over 30 chart types, including scientific charts, 3D graphs, statistical charts, SVG maps, financial charts, and more.
+Bokeh is an interactive visualization library for modern web browsers. It provides elegant, concise construction of versatile graphics, and affords high-performance interactivity over large or streaming datasets. Bokeh can help anyone who would like to quickly and easily make interactive plots, dashboards, and data applications.
+
+
+------------------------------------------------------------------------------------------------------------------------------------------------
+_____
+ML system Design
+_____
+Skills:
+
+Below we list some popular loss functions:
+
+Regression
+Mean Squared Error(MSE):
+∑ni=1 (xi − yi)²
+The advantage is that we get a gradient descent with only one global minima and it penalizes the model for making larger errors because we are squaring the error (so NOT robust to outliers).
+
+Regression
+Mean Absolute Error(MAE):
+∑ni=1 |xi − yi|
+This method is less sensitive towards outliers as they are not penalized as harshly but the modulus sign means that the equation is non-differentiable and will need optimizers like gradient descent to make them differentiable.
+
+Classification -Cross Entropy for binary classes (log loss):
+−(y log(y′) + (1–y) log(1–y′))
+
+Classification-Cross Entropy for multiple classes (softmax):
+−∑Mc=1 yo,c log(po,c)
+
+
+
+The main 5 points to assess the Regression Models.
+
+Evaluate residuals, not just predictions
+	Residuals reveal bias and model fit issues.
+	Always check if errors are randomly distributed or systematic
+Use multiple error metrics, not accuracy.
+	Core metrics: MAE, MSE, RMSE, MAPE, and R2.
+	Typical error size, large error penalties, or variance explained.
+ Choose metrics based on business or domain needs.
+	If large errors are costly → prioritize RMSE or MSE.
+	If interpretability matters → use MAE or MAPE.
+	If relative accuracy matters → use MAPE (but beware of zeros).
+Don't rely solely on R2.
+	High R2 doesn't guarantee low errors or good generalization.
+Visualize and Validate.
+	Plot residuals to detect bias, outliers or heteroscedasticity.
+	Always test unseen data.
+https://developer.nvidia.com/blog/a-comprehensive-overview-of-regression-evaluation-metrics/
+
+1. Context: Predict house prices (e.g., “what will this house sell for?”) given features like size, location, age.
+
+Metric choices and why:
+	Use MAE because the error can be communicated in dollars and this is intuitive: “On average, our prediction is off by $X”.
+	Use RMSE (or MSE) if large errors are especially costly (e.g., dramatically overvaluing a house may have more risk, or undervaluing loses money).
+	Use R² to understand how much variation in house prices your model explains (e.g., “we explain 70% of the variance”). But don’t rely only on R² — a high R² doesn’t mean low average error.
+
+2. Dataset: Monthly Retail Sales Forecasting
+
+Context: Predict monthly sales volume (units or revenue) for a retail store chain, given past sales, marketing spend, seasonality, etc.
+Metric choices and why:
+	MAPE is useful because stakeholders might care about relative error (% deviation) rather than absolute dollars (e.g., “we’re off by 10%”).
+	RMSE if large misses (say missing by a big chunk) are very costly — maybe missing demand means stock-outs, lost revenue.
+	MAE also helpful for interpretability (“typically ~500 units off”).
+	R² to show how much of the variation in monthly sales is explained by the model (still useful).
+
+---
+
+Model A – Classification Model
+
+Model Explanation
+A classification model predicts categorical labels such as spam or not spam. It learns from labeled data by adjusting model parameters to separate classes. Hyperparameters control model capacity, such as regularization weight, number of features, or penalty term.
+
+Loss Function
+Log-loss (cross-entropy): Measures how close predicted probabilities are to the true labels.
+
+Evaluation Metrics
+Log-Loss
+Area Under the ROC Curve (AUC)
+Precision, Recall, and F1 Score
+Accuracy
+Confusion Matrix / Per-Class Accuracy
+
+
+---
+
+Model B – Regression Model
+
+Model Explanation
+A regression model predicts numeric outcomes such as stock prices or user ratings. It fits a mathematical function between input features and a continuous target variable. Hyperparameters control model flexibility and regularization strength.
+
+Loss Function
+Root-Mean-Square Error (RMSE): Square root of the average squared difference between predicted and true values.
+
+Evaluation Metrics
+Median Absolute Percentage Error (MAPE)
+90th Percentile of Absolute Error
+RMSE
+Percentage of Predictions within X% of True Value
+
+---
+
+Model C – Ranking Model
+
+Model Explanation
+A ranking model orders items by relevance, such as web pages for a query or products for a user. It often extends from a classification setup, assigning scores that determine rank order. Hyperparameters may include number of results (k) or relevance weighting.
+
+Loss Function
+Discounted Cumulative Gain (DCG): Rewards relevant items ranked higher.
+Normalized DCG (NDCG): Normalized version to scale results between 0 and 1.
+
+Evaluation Metrics
+Precision@k
+Recall@k
+F1 Score
+NDCG
+
+
+Precision@k measures how many of the top k items returned by a ranking model are actually relevant. It answers the question: “Out of the top k results, how many are correct?”
+
+Recall@k measures how many of all relevant items are found within the top k results. It answers the question: “Out of all relevant items, how many did the model retrieve in the top k?”
+
+Cold-start Problem: The cold-start problem occurs when a recommendation system struggles to make accurate recommendations for new users or items with limited or no
+interaction data. For new users, the system lacks historical data about their preferences and behaviours, making it difficult to personalize recommendations.
+
+
+Design an ML monitoring system (drift, performance, outliers, and quality) for a fantasy sports app. 
+
+This question is about designing a monitoring system specifically for a Machine Learning model in the context of a fantasy sports app. The question lists some areas to cover i.e., drift, performance, outliers, and quality.
+
+    Drift refers to the changes in the underlying patterns of the data over time.
+    Performance indicates how well your model is doing its job.
+    Outliers are unusual data points that are significantly different from other data, which could affect the model's performance.
+    Quality refers to the overall effectiveness, efficiency, and accuracy of the model.
+
+You need to provide a summary of how you would monitor each of these aspects in relation to the Machine Learning application in the fantasy sports app. You should consider the specific needs and features of such an app while formulating your answer. For instance, the app would need to handle fluctuating streams of real-time data, anticipate future events based on current data, and adapt its decisions and predictions over time.
+
+------------------------------------------------------------------------------------------------------------------------
+
+ML Tips and interview tips
+A very good prompt I came across:
+Output an overview of every single dimension of my request. Find points of uncertainty. Then, ask me as many clarifying questions as possible.
+
+Take regular breaks between major subjects and always revise, write and quiz yourself. This will help avoid brain fog and help in retrieval.
+Remember to take notes and have quiz like questions for every major topic. Remember the splunk power user certification, where you took the quiz for each topic  about an hour before the exam and you could answer almost 40% of the questions. Although I prepared only a week for this certificate.
+
+As ML is so vast, always refer the top 50 machine learning interview questions to understand what topics to prepare.
+Able to code a model from scratch.
+Ensure you have steps for data cleaning for categorical variables with different encoding.
+make sure you have  a df.copy() after cleanup, so that you dont have to keep running it incase of further errors with model or plotting etc.
+Use ML terminologies. Ex: weights for the co-efficients of ridge regression
+
+Note down all the models and try to revise or go over good videos (like NPTEL) on each model. Also try to understand the usecase for each model. During interviews, they ask which model and why you choose that model.
+
+No notebooks in production — notebooks are for exploration only
+
+Shuffling may be a bad idea in some contexts—for example, if you are working on time series data (such as stock market prices or weather conditions).
+
+Remember when you create the features matrix, ensure you have the right set of features, I remember in Kaggle, people simply take all the columns as features (except for the target column) which does not make sense. Example: if there is a customer data with different columns like customer_id,credit_score, salary, and you need to predict if a credit needs to be approved or not based on his customer_Data, the customer_id column does not make sense to be in the features matrix as it is just a random number and does not predict anything. 
+	LabelEncoder should be used for the labels, in order to have labels for n categories replaced with integers from 1 to n. You should do this if it is not already done.
+StandardScaler is meant to be used, eventually, for the training and test data but not for the labels. It outputs positive or negative float.
+You should certainly not apply this to the label column, as the label column must be a positive Integer.
+
+Note:
+scaler = MinMaxScaler()
+X_train = scaler.fit_transform(X_train)
+X_test = scaler.transform(X_test)
+
+#note that we use fit_transform() for X_train but only transform() for X_test as we want to use same scale transformation for both train and test which is derived based on train data
+The Golden Rule of Data Leakage: In machine learning, the test set must always remain completely independent of the training process. By using the .transform() method (and not .fit_transform()), you are enforcing this rule. You apply the minimum and maximum values learned from the training data to scale the test data.
+
+Scenario: If a feature in the test set has a value larger than the $X_{max}$ observed in the training set, its scaled value will be greater than 1. If it's smaller than $X_{min}$, its scaled value will be less than 0. This is correct and desirable, as it prevents the test data from influencing the model's training parameters.
+  
+
+from hands on ml with scikit-learn Since the ROC curve is so similar to the precision/recall (PR) curve, you may wonder how to decide which one to use. As a rule
+of thumb, you should prefer the PR curve whenever the positive class is rare or when you care more about the false positives than
+the false negatives. Otherwise, use the ROC curve. For example, looking at the previous ROC curve (and the ROC AUC score), you
+may think that the classifier is really good. But this is mostly because there are few positives  compared to the negatives
+. In contrast, the PR curve makes it clear that the classifier has room for improvement (the curve could be closer to the top left corner). 
+
+
+For a deterministic variable, the expectation is equal to the variable’s value, since it does not vary. (Bias-Variance trade off)
+
+if you take a correlation of the data with features named as v1,v2 etc as most of the finance data does not display the feature names and if you observe most of the features are not correlated with each other. This corroborates the fact that a PCA was previously performed on the data.
+
+There are some concepts dealing with feature selection using greedy algorithms. The statistic packages have more tools for these subset selections and so much available in machine learning which is why this topic is more for datascientist.
+
+
+InvalidParameterError: The 'algorithm' parameter of AdaBoostClassifier must be a str among {'SAMME'}. Got 'SAMME.R' instead.
+from sklearn.ensemble import AdaBoostClassifier
+from sklearn.tree import DecisionTreeClassifier
+
+# This would cause the error
+adaboost_model = AdaBoostClassifier(
+    base_estimator=DecisionTreeClassifier(max_depth=1),
+    algorithm='SAMME.R', # <-- This is the problem! update to SAMME
+    n_estimators=50
+)
+
+Each tree in a Random Forest uses a criterion like Gini or MSE to decide the best splits, but the ensemble itself doesn’t optimize a single loss function. Trees are trained independently on bootstrapped data, and the forest just combines their predictions with a vote or average. So technically, Random Forest has split criteria, not a global loss.To do gradient descent, you need continuous parameters, and the loss function has to be differentiable with respect to them. Random forests have discrete hyperparameters (e.g. tree depth, number of trees, number of features, etc.). So, unfortunately, gradient descent won't work in this context. Further, gradient descent is to optimize the model parameters like coefficients etc where BO is for optimizing the hyperparameters like learning Rate etc.
+
+Bayesian optimization - In general, you have a few data points, you calculate the posterior based out of the product of likelihood and prior. then you find new data (datapoints), then your posterior becomes your prior, you calculate the likelihood using the new data and then calculate the posterior again.This is way different unlike grid search or random which does not take prior distribution into consideration.
+
+
+Type II error occurs when the null hypothesis is false, but we incorrectly fail to reject it.
+The probability of making a type two error is called beta.
+The probability of correctly rejecting the null hypothesis is equal to 1 -beta And this is called power.
+
+The more we protect ourselves against type one errors by choosing a low significance level, the greater the chance of a type two error.
+When we are lowering the significance level, we are basically demanding very strong evidence to reject
+
+the null hypothesis.
+We are doing that so that it's it is very unlikely that a true null hypothesis will be rejected.
+However, this increases the chance that a false null hypothesis will not be rejected and thus lowering the statistical power.
+
+prompt using api: When developing prompt-based solutions, it is best practice to use a the prompt interface to ensure safety and optimize token consumption.
+
+GMM
+Remember once you have the training and testing, dont forget to run some of the evaluation techiniques including Silhoutte etc. Also read BIC, and stats run per cluster etc.
+
+
+Saw a lot of confusion about this in interviews I've done. Here's the simplest version:
+
+SHAP tells you how much each feature pushed a prediction up or down from the average.
+Example: Model predicts someone will default on a loan (70% probability). Average prediction is 30%. SHAP says:
+    High debt-to-income: +25%
+    Low credit score: +20%
+    Short employment history: +5%
+    Owns home: -10%
+That's it. Each feature gets credit (or blame) for the final number.
+
+python pip notes
+run below to identify which env you are
+python.exe -m pip install --upgrade pip
+then set the env
+finally run install
+pip install llama-index-llms-openai
+
+python 
+json.load vs json.loads 
+load -> load from file object
+loads -> loads from string (rem s in loads)
+
+json.dump -> write to a file
+json.dumps -> you want json to string (think s here is string) 
+
+
+--------------------------------------------------------------------------------------------------------
+
+JPMC applied ai ml skills
+``````````````````````
+NLP,random forest, ensembles
+chase the data to deduct anamoly or not (fraud transaction) within datalake(understand table structures)
+a bit of practical knowledge of machine learning development within chase
+As a VP - you need to talk as a senior, hr will not downgrade to associate
+
+Applied AI-ML jobs within Delaware
+I talked to sigalle, the ED for applied AI ML in Delaware. She mentioned that they have a mix of datascientist (who work only on model), applied ai-ml who do a mix of both deployment and model dev.
+Focus is more on senior level who are familiar with ETL, dynamodb, deployments but not software engineer but MDLC instead.They also talked about hyperparameter tuning and lastely They have openings in Q2-Q3 this year 2026
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+langgraph podcast https://open.spotify.com/episode/1YpPHuTVPunNFLBujMccP2
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Project Details:
+---------------------------------------------------------------------------------------
+
+Project 1 MLOps for Probabilistic ensembles.
+
+Initially in my career as a MLOps engineer I had worked on a financial goal planning which had used Reinforcement Learning(RL). This was for high networth customers with few hedge funds, mainly focusing on dynamic savings allocation based on market trends and personalized savings.
+Deployment (MLOps):
+    Prediction: The model is deployed as a real-time REST API that accepts an investor's current state vector and returns the optimal action (savings rate, allocation).
+    Monitoring & Retraining: We established a monitoring pipeline to track Policy Drift (shifts in the agent's recommended actions over time) and Model Drift (deterioration of predictive accuracy). The agent is re-trained weekly on the most recent market data and newly simulated environments to ensure it adapts to evolving economic indicators.
+
+All details here https://github.com/rajukan/ml_projects/blob/main/project_1/details.md
+
+---------------------------------------------------------------------------------------
+
+Project 2 Anomaly Deduction in applications
+pyod library
+
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Project 3 Probabilistic Fraud Detection: Bayesian Real-Time Transaction Monitoring
+This was for chase customers who were booking flights. Chase was connecting to several external vendors, and we had to fraud risk scoring model (non machine learning).
+Fraud risk scoring service calls this machine learning model and updates its scoring model if a challenge is required for the customer or no. 
+
+There was a 23% better outcome in fraud scoring model after using our model.
+
+Architectural challenges, several services were calling our ml model but later it was integrated as part of fraud score and that way, reduced latency.
+
+Future enhancements were to have specific models for specific external vendor.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Project 4 Non Functional Requirements Repo scan (sremap)
+One of the major challenges I faced while building an agentic Generative AI solution for non-functional requirement validation was ensuring that the RAG pipeline always retrieved the most current and trustworthy knowledge. Initially, the system relied purely on vector similarity, and I noticed that older versions of requirement guidelines and architecture documents were sometimes ranking higher than the updated versions because they had stronger semantic overlap. This created a risk where the LLM could generate technically correct but outdated recommendations.
+
+To solve this, I designed a time-aware RAG architecture with a temporal reranking layer placed between retrieval and generation. I introduced concepts such as document validity states, version-aware retrieval, freshness scoring, and exponential decay-based ranking. Expired or deprecated documents were removed before reaching the LLM, while recent and active operational documents received controlled boosting. I also added relevance gating to ensure freshness never overpowered semantic correctness.
+
+Another challenge was evaluation. Since Generative AI systems are non-deterministic, traditional accuracy metrics were insufficient. I implemented an LLM-as-judge framework with human-defined rubrics to evaluate factual grounding, compliance alignment, and response quality. This helped standardize evaluation and reduce hallucinations.
+
+The final architecture significantly improved retrieval freshness, reduced stale-context responses, and increased trust in the generated outputs while keeping the existing embedding infrastructure unchanged. It also scaled efficiently through Amazon Bedrock for production inference workloads.
+Reference:
+https://towardsdatascience.com/rag-is-blind-to-time-i-built-a-temporal-layer-to-fix-it-in-production/
+
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Project 5 LLM agent for SLOs
+can i develop a llm agent which can give me the sli and slo based on each aws component  on full list of metrics 
+mcp based solution for nfr best practices using copilot intellij
+
+
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+For every milestone, ensure this structure:
+
+Purpose (why this milestone exists)
+Method (what you did)
+Theory (how it works conceptually)
+Observations (what you saw)
+Implications (why it matters for the next milestone)
+
+
+predictive analytics case study
+Introduction:
+What was the problem being solved?
+Why was this problem important to solve?
+How was the data acquired?
+
+Methods and Results:
+What steps were taken to prepare the data?
+How was this problem solved?
+What modeling techniques were used?
+Why did the team choose the methods/models they did?
+What metrics were used to evaluate the results? Why was this metric chosen?
+
+Conclusion:
+How were the results or model implemented?
+What were the actionable consequences of the case study?
+What did the team learn from the case study?
+How should or would the team approach the problem differently in the future?
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+How do you model? How do you deploy and operationalize a model?
+What is uplift modeling?
+How do you deploy a model? Why is it hard? What do you need to consider?
+How does cost play a role in deploying/operationalizing a model?
+Why should models be rebuilt?
+ Discuss five aspects, in terms of predictive analytics, that were critical to the success of the project.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+Owens & Minor
+Screening Test/Interview Questions for Machine Learning Engineer (Remote) Position
+2. Can you tell us some basic information about yourself?
+Overall twenty years in software development transitioned to Machine Learning
+in the last 5 years. Experience in building and orchestrating various financial
+based Machine Learning applications. At JPMorgan Chase, I have hands-on
+experience in hybrid models, Bayesian fraud models, and building and deploying
+secure RAG pipelines. My advanced skills include hyperparameter tuning using
+Bayesian optimization via the Optuna/Ray library, with full model and artifact
+tracking seamlessly integrated using MLflow.
+------------------------------------------------------------------------------
+3. How can you impact this organization?
+I am not only an aspiring Machine Learning Engineer but I have experience in
+both traditional, Gen AI, probabilistic machine learning and have hands on
+experience in MLOps.
+------------------------------------------------------------------------------
+4. What is the confusion matrix regarding machine learning algorithms?
+A confusion matrix (CM) is a tool used to evaluate the performance of a
+classification algorithm. In the case of binary classification, it is typically
+represented as a matrix that compares predicted labels with the true labels.
+------------------------------------------------------------------------------
+5. How quickly do you identify and resolve mistakes on the job and what do you
+   use for dimensionality reduction?
+Debugging or triaging issues typically improves with experience and lessons
+learned over time. Since I started my career before tools like Copilot were
+available, I usually examine the error, check the relevant line numbers, review
+logs, and trace the issue step by step to narrow down the root cause. With
+tools like GitHub Copilot, the process can be faster, as long as you understand
+the depth and validity of the suggested fixes.
+When it comes to dimensionality reduction, the approach depends on the use
+case. For instance, if a dataset contains hundreds of features, I would start
+by removing less relevant ones such as identifiers like customer_id, which
+typically don't add value to the model. I've also used techniques like
+correlation filtering, and more importantly, Principal Component Analysis to
+reduce dimensionality effectively.
+------------------------------------------------------------------------------
+6. What machine learning and AI tools can you use proficiently?
+------------------------------------------------------------------------------
+7. Can you provide an example of an app for non-negative matrix factorization?
+------------------------------------------------------------------------------
+8. Have you used critical thinking and problem-solving skills to accomplish
+   excellent tasks for a project?
+Yes, I've applied critical thinking and problem-solving skills to deliver
+strong outcomes in projects. In a recent anomaly detection use case, I went
+beyond relying on a single data source like Splunk and incorporated data from
+tools such as Dynatrace to establish meaningful correlations.
+This approach ensured the model had a more holistic view of the system.
+Without integrating multiple sources, the model would have been limited to
+insights from just one tool and potentially missed important signals from
+others. By combining data, I was able to improve the accuracy and reliability
+of the anomaly detection system and avoid a narrow, biased perspective.
+------------------------------------------------------------------------------
+9. What's the difference between Markov networks and Bayesian networks?
+I have limited experience in Markov networks and have used Bayesian networks
+in probabilistic modeling in finance.
+------------------------------------------------------------------------------
+10. Can you discuss a time when you used a probabilistic graphical model?
+I am not new to this but would love to use this if given an opportunity. I am
+familiar with Bayesian Probabilistic. It took quite a while to understand
+likelihood mathematics.
+------------------------------------------------------------------------------
+11. Have you worked with stakeholders outside your industry to collaborate on
+    a project?
+I have worked with several vendors connecting to the banking tools in my
+career.
+------------------------------------------------------------------------------
+12. What have you been working on for the past few years?
+- Collaborate closely with software development teams to architect and
+  integrate scalable AI/ML models into existing production ecosystems.
+- Work with business and product to establish KPIs and SLOs for ML
+  applications to detect data drift and prevent model performance degradation
+  in production.
+- Conduct exploratory data analysis and discovery on raw data sources,
+  incorporating business context to support model development.
+- Collaborate closely with data scientists to validate model-ready datasets
+  and ensure thorough, accurate feature documentation.
+- Orchestrated end-to-end scalable ML pipelines within AWS SageMaker,
+  leveraging MLflow for comprehensive experiment tracking and reproducibility
+  of feature set transformations.
+- Engineered and deployed scalable, containerized ML inference microservices
+  using Amazon ECS and Fargate, resulting in highly available model serving
+  endpoints and reducing prediction latency by 15%.
+- Develop and maintain model monitoring scripts, investigate alerts, and
+  coordinate timely resolutions.
+- Engineered a high-impact AIOps solution using a hybrid Machine Learning
+  model to analyze Splunk and Dynatrace tracing logs, accurately identifying
+  and localizing application anomalies across multiple connected microservices.
+- Architected and implemented a secure, enterprise-grade RAG pipeline that
+  ingested proprietary best practices code from a Git repository,
+  custom-indexing the data to ground the internal Copilot (MCP server) and
+  enforce application-specific resiliency patterns.
+------------------------------------------------------------------------------
+The primary goals are the creation of machine learning models and retraining systems when needed. Responsibilities for this role include:
+
+Designing ML systems.
+Researching and implementing ML algorithms and tools.
+Selecting appropriate data sets.
+Picking appropriate data representation methods.
+Identifying differences in data distribution that affects model performance.
+Verifying data quality.
+Transforming and converting data science prototypes.
+Performing statistical analysis.
+Running machine learning tests.
+Using results to improve models.
+Training and retraining systems when needed.
+Extending machine learning libraries.
+Developing machine learning apps according to client requirements.
+------------------------------------------------------------
