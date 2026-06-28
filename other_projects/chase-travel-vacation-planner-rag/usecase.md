@@ -8,6 +8,23 @@
 The Chase Travel Agent is an LLM-powered chatbot built for Chase travel advisors and internal agents. It uses a RAG-based GenAI architecture to generate personalized, high-level trip itinerary plans based on customer preferences — reducing the time advisors spend on manual research and enabling faster end-to-end trip lifecycle planning for customers.
 
 ---
+Before the chatbot, the travel advisor's process was entirely manual. When a customer called in and said something like "I want a 5-day trip to Rome under $3,000", the advisor would have to:
+
+Start by opening multiple browser tabs — Chase's internal vendor portal, partner hotel listings, flight aggregators — and manually search each one for Rome availability in that budget range. They'd have to cross-reference hotel options against the customer's preferences, look up activity recommendations separately, estimate costs per segment, and then stitch all of that together into a coherent day-by-day plan.
+
+That process was taking anywhere from 20 to 30 minutes per customer request — just for the initial itinerary draft. If the customer came back and said "actually can we do 7 days instead of 5", the advisor was starting over on parts of that research.
+
+With the chatbot, that same Rome request flows like this:
+
+The advisor types "plan a 5-day trip to Rome for a couple, budget $3,000" into the Chase.com chatbot interface. That hits our ECS service. Immediately two things happen in parallel — Comprehend starts scanning the input for PII asynchronously, and we fire two Claude Sonnet 4 calls simultaneously on Bedrock.
+
+The first call extracts the activity name — something like "Rome city exploration" — and the detailed query. The second call extracts structured filters — country Italy, city Rome, duration 5 days, usd_fare 3000. Both run in parallel so we're waiting on the slower of the two, roughly 5 seconds, not both sequentially.
+Those outputs feed into Titan Embeddings v2 — again two parallel calls — embedding the activity name and the detailed query as separate vectors. Both vectors plus the structured filters go into our DSL Builder, which constructs a hybrid OpenSearch query combining semantic vector similarity with hard filter constraints. The $3,000 budget is a hard ceiling — not a preference. Rome is a hard filter. 5 days drives a duration range filter.
+OpenSearch executes that against our historical travel embedding index in under half a millisecond and returns the most relevant historical trip records — real past itineraries, real vendor names, real pricing. That retrieved context goes into the final Claude call which generates a structured day-by-day itinerary grounded in that historical data.
+The advisor has a complete Rome itinerary on screen in under 8 seconds. If the customer says "make it 7 days", the session state is in DynamoDB — the next turn picks up that context and adjusts without starting over.
+
+
+---
 
 ## 2. The Two User Personas
 
