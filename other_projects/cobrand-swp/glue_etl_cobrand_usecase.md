@@ -10,7 +10,17 @@ Here is everything you need to know about Chase Amazon cobrand specifically for 
 
 > A cobrand card is a credit card issued through a partnership between a bank and a retail brand — in this case JPMorgan Chase and Amazon. Chase handles the credit, underwriting, and payments infrastructure. Amazon provides the brand, customer base, and rewards redemption channel.
 >
-> A "Chase Co-Branded Core Credit Card" is not a specific card name, but rather a blending of two distinct card categories that Chase manages: Core Cards and Co-Branded Cards.The primary differences between how Chase handles these two categories include:🌟 Chase Core CardsThese are standard, Chase-branded proprietary cards that focus on flexibility.The Rewards: They earn Ultimate Rewards (UR) points or direct Chase cash back.The Lineup: Includes the Chase Freedom Flex, Freedom Unlimited, and the Sapphire Preferred/Reserve series.Flexibility: Points can be combined and transferred to various airline and hotel partners.🤝 Chase Co-Branded CardsThese are dual-partnership cards created between Chase and an outside merchant or retail company.The Rewards: They usually earn partner loyalty points or miles (e.g., Marriott Bonvoy points, United MileagePlus miles, or Amazon rewards cash) rather than Chase UR points.The Lineup: Includes popular open-loop choices like the Amazon Prime Visa, Southwest Rapid Rewards, United Explorer, and Marriott Bonvoy Boundless.Perks: They give hyper-specific discounts and elite loyalty status with that particular brand.
+> A "Chase Co-Branded Core Credit Card" is not a specific card name but rather a conceptual blending of two distinct card categories managed by Chase: Core Cards and Co-Branded Cards. The primary differences between these two categories include the following:
+
+**Chase Core Cards**
+
+Chase Core Cards are standard, proprietary credit cards branded exclusively by Chase, emphasizing flexibility. These cards earn Ultimate Rewards (UR) points or direct Chase cash back. The lineup includes the Chase Freedom Flex, Freedom Unlimited, and the Sapphire Preferred and Sapphire Reserve series. A key feature of Core Cards is the flexibility to combine and transfer points to various airline and hotel partners.
+
+**Chase Co-Branded Cards**
+
+Chase Co-Branded Cards are dual-partnership cards created through collaborations between Chase and external merchants or retail companies. These cards typically earn partner-specific loyalty points or miles (e.g., Marriott Bonvoy points, United MileagePlus miles, or Amazon rewards cash) rather than Chase UR points. The lineup includes popular open-loop options such as the Amazon Prime Visa, Southwest Rapid Rewards, United Explorer, and Marriott Bonvoy Boundless. Co-Branded Cards often provide hyper-specific discounts and elite loyalty status with the partner brand.
+
+---
 
 ---
 
