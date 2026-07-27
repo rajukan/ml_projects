@@ -166,3 +166,13 @@ Formatted itinerary returned to advisor (target: sub-8 seconds)
 > The architecture is RAG-based — we store historical trip and vendor data as embeddings in Amazon OpenSearch, and when an advisor submits a natural language travel request, we run two parallel LLM calls using Claude Sonnet 4 on Amazon Bedrock: one to extract the activity and query intent, and one to extract structured filters like destination, budget, duration, and accessibility requirements. Those outputs feed into Titan Embeddings v2 for vector generation, then into a DSL builder that constructs a dynamic OpenSearch query combining semantic similarity with structured filters. The retrieved context grounds the final response generation.
 >
 > I owned the end-to-end GenAI pipeline — from prompt engineering for the intent classification layer through embeddings, retrieval, and response preparation — as part of a three-engineer team that delivered this in three to four months."
+>
+
+---
+
+| **Business KPI**                                             | **Baseline**                                        | **Target / Outcome**                                                         | **Business Value**                                                                                                           |
+| ------------------------------------------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Average Itinerary Creation Time**                          | 20–30 minutes per customer request                  | **< 8 seconds**                                                              | Dramatically improves advisor productivity and reduces customer wait times, enabling advisors to serve more customers.       |
+| **Advisor Productivity (Trips Planned per Advisor per Day)** | Manual process limits throughput                    | **3–5× increase in itineraries completed per day**                           | Increases operational efficiency without increasing headcount, lowering cost per itinerary.                                  |
+| **First-Response Resolution Rate**                           | Multiple follow-up searches and itinerary revisions | **Higher percentage of customer requests resolved in the first interaction** | Improves customer satisfaction and reduces repeat work by providing a complete, personalized itinerary on the first attempt. |
+
