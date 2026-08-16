@@ -1,0 +1,136 @@
+what if I ask why mae it is not a differentiable function?
+
+Yes — that is a very good interview question, and the correct answer is to distinguish the training algorithm's optimization objective from the evaluation metric.
+
+You can say:
+
+"You're right that MAE is not differentiable at zero. But I'm using MAE primarily as an evaluation metric, not necessarily as the loss function that XGBoost optimizes. For this business problem, MAE is valuable because it's directly interpretable as average score error. The model can use a differentiable or otherwise supported training objective, while I evaluate the final predictions using MAE."
+
+Why MAE isn't differentiable
+
+MAE is:
+
+MAE = (1/n) * sum |y_i - y_hat_i|
+
+The absolute-value function has a kink at zero.
+
+For |x|, the derivative is:
+
+-1 when x < 0
++1 when x > 0
+
+and technically the derivative is undefined at x = 0.
+
+But that doesn't make MAE a bad evaluation metric.
+
+The key distinction
+
+Think about two separate questions:
+
+1. How do I train the model?
+
+That's where optimization matters.
+
+For example, depending on the implementation, we could use a regression objective such as squared error:
+
+MSE = (1/n) * sum (y - y_hat)^2
+
+which has a straightforward gradient.
+
+2. How do I judge whether the predictions are good?
+
+That's where I use MAE because the business understands the result:
+
+"Our model is off by an average of 5.8 points on the 1–100 SEAL health score."
+
+That's much easier to communicate than:
+
+"Our MSE is 33.6."
+
+But there's an even better answer for XGBoost
+
+If someone pushes you:
+
+"But XGBoost can optimize different objectives. Why not just optimize MAE directly?"
+
+You can say:
+
+"We could consider an L1/absolute-error objective, but I wouldn't choose the training objective solely because it's also my evaluation metric. I'd compare objectives empirically using a temporal validation set. For example, I'd compare squared-error and absolute-error objectives and select the one that produces the best business-relevant validation performance, particularly MAE and Risk-band recall."
+
+That's a much stronger answer.
+
+You're saying:
+
+Loss function is not necessarily the same thing as the evaluation metric.
+
+They are related, but they serve different purposes.
+
+Why MAE is particularly appropriate for your project
+
+Your score is bounded approximately between 1 and 100.
+
+Suppose the actual scores are:
+
+Actual = 80, Prediction = 75, Error = 5
+Actual = 60, Prediction = 65, Error = 5
+Actual = 20, Prediction = 25, Error = 5
+
+MAE says:
+
+"Average error = 5 score points."
+
+That's intuitive.
+
+It also treats errors linearly.
+
+A 10-point error is twice as large as a 5-point error.
+
+That's reasonable for a health score where the score itself has a meaningful scale.
+
+Why RMSE is still useful
+
+I'd keep the earlier recommendation:
+
+Primary metric: MAE
+
+Secondary metric: RMSE
+
+Because RMSE tells you something MAE doesn't.
+
+Suppose Model A has errors:
+
+5, 5, 5, 5, 5
+
+And Model B has errors:
+
+0, 0, 0, 0, 25
+
+RMSE heavily penalizes the large 25-point error.
+
+For your SEAL project, that matters because:
+
+"Predicting an unhealthy SEAL as healthy can be much more dangerous than making a small score error."
+
+So I'd use MAE to communicate typical score accuracy, and RMSE to expose large prediction failures.
+
+One more important interview nuance
+
+Don't say:
+
+"MAE is better because it is not differentiable."
+
+That's backwards.
+
+Say:
+
+"MAE is not differentiable at zero, which is relevant when choosing an optimization loss. But I'm choosing MAE primarily as an evaluation metric because it maps directly to the business meaning of the 1–100 score. The training objective can be selected separately and validated empirically."
+
+That's the polished answer.
+
+If they then ask:
+
+"Then what loss would you actually train XGBoost with?"
+
+I'd be prepared to discuss squared error, absolute error, and Huber loss, because the choice of training objective is a separate modeling decision from choosing MAE as the primary evaluation metric.
+
+
