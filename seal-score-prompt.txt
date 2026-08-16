@@ -4,13 +4,13 @@ PROMPT — SEAL CL/Observability Score Project
 I want to walk through a machine learning development cycle for a project I worked on. Here is the context:
 
 Project: SEAL Observability/CL Score
-Objective: produce a health score (1-100) for a SEAL (application ID) and its band.
+Objective: produce a health score (1-100) for a SEAL (application ID) and its band from scratch.
 A SEAL (example seal 109393) (an application ID that can host multiple applications) — not an individual application
 Target/label:
 A Seal will have a band and a Score (<=100) can fall under one of the below bands
 1 Excellent (score > 85)
 2 Good ( score > 60) 
-3 Low (a new onboarded seal starting score >20)
+3 Low (a new onboarded seal starting score should be calculated from whatever information if already available else >20 . Newly onboarded seals cannot be > 55)
 4 Risk (seal already onboarded and at risk of falling score < 20)
 
 Note: A seal score is not a raw single number in isolation — must map to bandwidths/bands, with a higher score meaning a better grade
@@ -33,11 +33,13 @@ Features under consideration:
 
 Known business rules/domain logic:
 - Mission-critical SEALs should have very minimal farm breaks.
+-Future health should depend on customer impacts and financial costs.
 - High farm breaks + high outages + high P1/P2 counts together are signals for Application owner to act upon it.
 - Aggregation is signal-driven, not application-count-driven — a SEAL with many applications isn't penalized just for having more applications; it's the frequency/severity of outages and farm breaks that matters
 
 Rolling Window Length: What is the exact historical lookback window preferred by the business for calculating incident costs and farm break impacts?
 30days
+
 
 
 Data pipeline: backend ETL jobs pull and prepare the dataset from ServiceNow, APM tools, vulnerability/farm-break tracking, cloud inventory, Bitbucket, and outage/incident systems, joined at the SEAL grain
