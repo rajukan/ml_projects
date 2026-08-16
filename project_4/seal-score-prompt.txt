@@ -4,7 +4,7 @@ PROMPT — SEAL CL/Observability Score Project
 I want to walk through a machine learning development cycle for a project I worked on. Here is the context:
 
 Project: SEAL Observability/CL Score
-Objective: produce a health score (1-100) for a SEAL (application ID) and its band from scratch.
+Objective: produce a health score (1-100) for a SEAL (application ID) and its band.
 A SEAL (example seal 109393) (an application ID that can host multiple applications) — not an individual application
 Target/label:
 A Seal will have a band and a Score (<=100) can fall under one of the below bands
@@ -14,6 +14,7 @@ A Seal will have a band and a Score (<=100) can fall under one of the below band
 4 Risk (seal already onboarded and at risk of falling score < 20)
 
 Note: A seal score is not a raw single number in isolation — must map to bandwidths/bands, with a higher score meaning a better grade
+Remember there is no historical seal score already available. We are starting from zero and expect to create the 1-100 score from the operational data.
 
 Features under consideration:
 - A seal can have n number of applications.
@@ -27,8 +28,7 @@ Features under consideration:
 - Farm breaks (vulnerabilities): severity-tiered V1 through V5 — V1/V2 are severe with fast required time-to-mitigate, V3-V5 can take longer; high farm break counts break CI/CD pipelines and are a constant red flag
 - Cloud hosting type: public, private, or hybrid — public cloud signals a "modern" SEAL and lower likelihood of decommissioning
 - Bitbucket repo count: more repos under a SEAL means more maintenance burden and higher chance of farm breaks
-- A seal once onboarded date will get better scores down the lane depending on applications turn around time in fixing issues. A seal with no activity for 2 months will have a gradually decreasing score.
-
+- A seal once onboarded date will get better scores down the lane depending on applications turn around time in fixing issues. A seal with no activity  for 2 months since onboarding will have a gradually decreasing score.
 
 
 Known business rules/domain logic:
