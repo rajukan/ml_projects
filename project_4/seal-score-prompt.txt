@@ -37,8 +37,8 @@ Known business rules/domain logic:
 - High farm breaks + high outages + high P1/P2 counts together are signals for Application owner to act upon it.
 - Aggregation is signal-driven, not application-count-driven — a SEAL with many applications isn't penalized just for having more applications; it's the frequency/severity of outages and farm breaks that matters
 
-Rolling Window Length: What is the exact historical lookback window preferred by the business for calculating incident costs and farm break impacts?
-30days
+What is the exact historical lookback window preferred by the business for calculating incident costs and farm break impacts?
+Use last 30days if available to calculate this cost.
 
 
 Data pipeline: backend ETL jobs pull and prepare the dataset from ServiceNow, APM tools, vulnerability/farm-break tracking, cloud inventory, Bitbucket, and outage/incident systems, joined at the SEAL grain
