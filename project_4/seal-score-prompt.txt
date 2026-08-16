@@ -129,6 +129,10 @@ Same with your floor of 20 — that's a non-linear clip that's easy to bolt onto
 
 Intended use of this walkthrough: hands-on practical ML experience, and as a project I can reference when discussing my work during interviews
 
-Walk me through the full ML development cycle for this project: problem definition, data collection/ETL, EDA, feature engineering, label construction, train/validation/test splitting, model selection, training, evaluation, score calibration/banding, explainability, deployment, and monitoring/retraining. Flag any uncertainties or missing information you need from me before going deep on each stage.
+Walk me through the full ML development cycle for this project: problem definition, data collection/ETL, EDA, feature engineering, label construction, train/validation/test splitting, model selection, training, evaluation, score calibration/banding, explainability, deployment, and monitoring/retraining.
+Flag any uncertainties or missing information you need from me before going deep on each stage.
+Provide the final list of features which manifest into the dataset.
+Feel free to generate a few rows of data for the final dataset along with the target values.
+
 
 ------------------------------------------------
