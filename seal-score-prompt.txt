@@ -4,8 +4,8 @@ PROMPT — SEAL CL/Observability Score Project
 I want to walk through a machine learning development cycle for a project I worked on. Here is the context:
 
 Project: SEAL Observability/CL Score
-Objective: produce a health score (1-100) for a SEAL (application ID), analogous to a FICO score, that tells app dev teams, app owners, business, and product how healthy/critical a SEAL is, so they can decide whether to host new applications there or switch to a different SEAL
-Unit of prediction: a SEAL (example seal 109393) (an application ID that can host multiple applications) — not an individual application
+Objective: produce a health score (1-100) for a SEAL (application ID) and its band.
+A SEAL (example seal 109393) (an application ID that can host multiple applications) — not an individual application
 Target/label:
 A Seal will have a band and a Score (<=100) can fall under one of the below bands
 1 Excellent (score > 85)
@@ -13,7 +13,7 @@ A Seal will have a band and a Score (<=100) can fall under one of the below band
 3 Low (a new onboarded seal starting score >20)
 4 Risk (seal already onboarded and at risk of falling score < 20)
 
-Business constraints on output: not a raw single number in isolation — must map to bandwidths/bands, with a higher score meaning a better grade
+Note: A seal score is not a raw single number in isolation — must map to bandwidths/bands, with a higher score meaning a better grade
 
 Features under consideration:
 - ServiceNow tickets: P1/P2 (high priority) weighted more heavily than P3/P4, but overall combined P1-P4 volume also considered.
@@ -31,13 +31,15 @@ Features under consideration:
 
 Known business rules/domain logic:
 - Mission-critical SEALs should have very minimal farm breaks.
-- High farm breaks + high outages + high P1/P2 counts together are flags for decommissioning a SEAL
+- High farm breaks + high outages + high P1/P2 counts together are signals for Application owner to act upon it.
 - Aggregation is signal-driven, not application-count-driven — a SEAL with many applications isn't penalized just for having more applications; it's the frequency/severity of outages and farm breaks that matters
 
 Data pipeline: backend ETL jobs pull and prepare the dataset from ServiceNow, APM tools, vulnerability/farm-break tracking, cloud inventory, Bitbucket, and outage/incident systems, joined at the SEAL grain
 
 Retraining/operational considerations: as releases and new enhancements happen, new outages, P1/P2 tickets, and farm breaks emerge, so the model must be retrained on an ongoing basis rather than trained once
-- Model Training can be run weekly but the raw data for all source are run nightly
+- Model Training can be run weekly but the raw data for all source are run nightly.
+
+This is not a Ranking, 2 seals having same ranking is not relevant to business. 
 
 Carefully choose which model keeping in mind that it requires both a regression (score) and a classification (band)
 Also Carefully choose which Evaluation metric(s) and why not others?
