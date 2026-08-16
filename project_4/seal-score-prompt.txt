@@ -41,14 +41,12 @@ Rolling Window Length: What is the exact historical lookback window preferred by
 30days
 
 
-
 Data pipeline: backend ETL jobs pull and prepare the dataset from ServiceNow, APM tools, vulnerability/farm-break tracking, cloud inventory, Bitbucket, and outage/incident systems, joined at the SEAL grain
 
 Retraining/operational considerations: as releases and new enhancements happen, new outages, P1/P2 tickets, and farm breaks emerge, so the model must be retrained on an ongoing basis rather than trained once
 -all data available at daily/weekly granularity
 
-
-This is not a Ranking, 2 seals having same ranking is not relevant to business. 
+This is not a Ranking, 2 seals having same ranking is not relevant to business. Also, there is no temporal splitting of data.
 
 Carefully choose which model keeping in mind that it requires both a regression (score) and a classification (band)
 Also Carefully choose which Evaluation metric(s) and why not others?
