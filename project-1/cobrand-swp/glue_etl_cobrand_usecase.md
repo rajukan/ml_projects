@@ -81,23 +81,6 @@ Transaction complete
 
 ---
 
-## The Redemption Rate — Critical Business Detail
-
-This is the core economics of your use case:
-
-| Card Type | Redemption Rate at Amazon | Redemption Rate Elsewhere |
-|---|---|---|
-| **Prime Visa / Amazon Visa** | $0.01 per point (1:1) | $0.01 per point via Chase portal |
-| **Standard Chase UR cards** | $0.008 per point (suboptimal) | $0.01 per point via Chase portal |
-
-### Why This Matters For Your Pipeline
-
-> For Prime Visa and Amazon Visa cobrand holders — redeeming at Amazon is full value. Chase and Amazon both want this behavior — it drives checkout conversion for Amazon and card engagement for Chase.
-
-> For standard Chase Ultimate Rewards cardholders — redeeming at Amazon costs them 20% of their points value. Chase would prefer these customers redeem through the UR portal at full value, protecting program economics.
-
----
-
 ## The Cobrand Partnership Economics
 
 ### What Amazon Gets
@@ -196,7 +179,16 @@ This is the core economics of your use case:
 
 ## Your Interview Answer When Asked About The Business
 
-> "The Chase Amazon cobrand program is a partnership between JPMorgan Chase and Amazon — Chase issues two cobrand cards, the Prime Visa and the Amazon Visa, which earn cash back rewards automatically tied to the customer's Amazon account through the Shop with Points program. Cobrand cardmembers can use their accumulated rewards balance directly at Amazon checkout — either partially or fully covering their order. For these customers the redemption rate is a full $0.01 per point — the same value they would get through any other Chase redemption channel. The business opportunity is that during high-value shopping windows like Prime Day and Black Friday, these customers are already at Amazon checkout with purchase intent — and if they have a sufficient points balance and are aware of Shop with Points, they are highly likely to redeem. My pipeline captured the real-time balance enquiry and redemption signals from Splunk, combined with customer origination data from OneView and historical behavior from Snowflake, to build a complete picture of each cobrand customer's engagement with Shop with Points — feeding that into the ML pipeline to score customers ahead of each peak season window."
+> "The Chase Amazon cobrand program is a partnership between JPMorgan Chase and Amazon — Chase issues two cobrand cards, the Prime Visa and the Amazon Visa, 
+> which earn cash back rewards automatically tied to the customer's Amazon account through the Shop with Points program. 
+> Cobrand cardmembers can use their accumulated rewards balance directly at Amazon checkout — either partially or fully covering their order.
+> As these are redemption of points outside chase.com , this hits several services across connected commerce (specifically Rewards shop with points microservices) unlike
+> the ultimate Rewards services for redemption of points within chase.com
+> The business opportunity is that during high-value shopping windows like Prime Day and Black Friday, these customers are already at Amazon checkout 
+> with purchase intent — and if they have a sufficient points balance and are aware of Shop with Points, they are highly likely to redeem. 
+> My pipeline captured the real-time balance enquiry and redemption signals from Splunk, combined with customer origination data from OneView 
+> and historical behavior from Snowflake, to build a complete picture of each cobrand customer's engagement with Shop with Points — feeding that
+> into the ML pipeline to score customers ahead of each peak season window."
 
 ---
 

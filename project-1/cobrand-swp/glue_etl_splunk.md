@@ -127,8 +127,9 @@ flowchart TD
 
 > "Chase Amazon cobrand cardmembers — holders of the Prime Visa and Amazon Visa — earn points on every Amazon purchase and can redeem those points directly at Amazon checkout through the Shop with Points program. The business challenge was identifying, ahead of each peak season window, which cobrand customers were most likely to engage with Shop with Points — so the marketing and offer teams could deliver personalized redemption nudges through the Chase app, email campaigns, and Amazon co-marketing channels at exactly the right time."
 
-> "The business objective had three layers. First, increase Shop with Points activation among cobrand customers who had sufficient points balance but had never redeemed or had lapsed since a prior Prime Day. Second, deliver personalized redemption offers to high-propensity customers early enough to influence their purchase behavior before and during the peak window. Third, protect Chase's points program economics by identifying standard Chase Ultimate Rewards cardholders at risk of redeeming at the suboptimal Amazon rate of $0.008 per point rather than the full $0.01 value available through other redemption channels."
-
+> "The business objective had three layers. 
+> First, increase Shop with Points activation among cobrand customers who had sufficient points balance but had never redeemed or had lapsed since a prior Prime Day. 
+> Second, deliver personalized redemption offers to high-propensity customers early enough to influence their purchase behavior before and during the peak window. 
 > "Without this pipeline, targeting was rule-based and segment-level — the same offer went to broad customer groups regardless of individual behavior. The ML pipeline moved Chase from segment-level to individual-level scoring at scale."
 
 
