@@ -133,4 +133,50 @@ If they then ask:
 
 I'd be prepared to discuss squared error, absolute error, and Huber loss, because the choice of training objective is a separate modeling decision from choosing MAE as the primary evaluation metric.
 
+2. why no date feature and also why Future health score ? it should be just seal score?
+I would include the date in the dataset, but I would not normally give the raw date itself to the model.
+Example a seal_id and snapshot_date are essential because they tell us which SEAL and when the observation was made.
+
+But:
+snapshot_date = 2026-07-15
+usually shouldn't be passed directly into model.
+
+Instead, if there is a genuine time effect, derive meaningful temporal features such as:
+
+seal_age_days
+days_since_onboarding
+days_since_last_activity
+days_since_last_incident
+days_since_last_outage
+days_since_last_farm_break
+month
+quarter
+days_since_last_release
+
+The most important one for your problem is probably SEAL age / time since onboarding, not calendar date.
+
+Why?
+
+Suppose the model learns:
+
+"July SEALs tend to have higher scores."
+
+That's probably useless and potentially dangerous.
+
+But:
+
+"A SEAL that has been onboarded for 180 days and has had no activity for 60 days tends to deteriorate."
+
+That's meaningful.
+
+So I would have:
+
+snapshot_date
+
+in the dataset for temporal ordering and auditing, but generally not as a raw predictive feature.
+
+
+
+
+
 
