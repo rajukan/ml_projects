@@ -9,8 +9,8 @@ A SEAL (example seal 109393) (an application ID that can host multiple applicati
 Target/label:
 A Seal will have a band and a Score (<=100) can fall under one of the below bands
 1 Excellent (score > 85)
-2 Good ( score > 60) 
-3 Low (a new onboarded seal starting score should be calculated from whatever information if already available else >20 . Newly onboarded seals cannot be > 55)
+2 Good ( score > 61-85) 
+3 Low (a new onboarded seal starting score should be calculated from whatever information if already available else >20 . Newly onboarded seals should be 20-60)
 4 Risk (seal already onboarded and at risk of falling score < 20)
 
 Note: A seal score is not a raw single number in isolation — must map to bandwidths/bands, with a higher score meaning a better grade
