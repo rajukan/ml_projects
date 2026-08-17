@@ -249,6 +249,15 @@ A variety of logs are recorded. The #metrics logs allow you to monitor various m
 
 the test_score mse_objective which measures the model performance on the test data that is not used during training, and time metrics for different stages of the training process. The test mse_objective is approximately 163. Since MSE is a squared error, you can interpret the square root of the MSE as a kind of average error. The square root of the MSE is approximately 12.7 minutes in this case.
 
+ To prevent losing connection to the kernel in SageMaker, there are a few steps that can be taken:
+    Make sure that your internet connection is stable and has sufficient bandwidth to support the training process.
+    Monitor the progress of the training regularly and save the model periodically to avoid losing progress in case of a connection issue.
+	Use sagemaker sdk and avoid running tuning jobs in notebooks.
+    Use the SageMaker API to automate the training process and set up error handling to detect and recover from potential connection issues.
+    Consider using a more robust and scalable platform, such as Amazon EC2, for training large and complex models.
+    Use SageMaker’s built-in features, such as automatic model tuning, to reduce the time and effort required for training.
+
+
 MLFlow:
 Hyperparameter tuning 
 Use Bayesian optimization. 
