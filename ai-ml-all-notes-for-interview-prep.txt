@@ -587,6 +587,8 @@ Project 3 Probabilistic Fraud Detection: Bayesian Real-Time Transaction Monitori
 This was for chase customers who were booking flights. Chase was connecting to several external vendors, and we had to fraud risk scoring model (non machine learning).
 Fraud risk scoring service calls this machine learning model and updates its scoring model if a challenge is required for the customer or no. 
 
+There are several features for the model, but those were all already reduced to names like v1,v2,v3... via pca. This masks what the actual business rules are.
+
 There was a 23% better outcome in fraud scoring model after using our model.
 
 Architectural challenges, several services were calling our ml model but later it was integrated as part of fraud score and that way, reduced latency.
