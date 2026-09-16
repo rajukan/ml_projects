@@ -558,5 +558,7 @@ Only the adapter logic differs; the core pipeline is reused.
 * This pattern reduces 4-week custom integrations into a reusable 1-week-or-less source-onboarding flow.
 * In other words:
 
+I used both deliberately for different jobs: Glue ETL for the lighter, event-driven ingestion and unification jobs (Splunk/OneView ingestion, the DQ-gated unification step) where serverless and low-ops mattered, and PySpark on EMR for the heavier downstream compute — rolling 30/60/90-day aggregates and batch inference over 30K+ customers — where I wanted more control over cluster sizing and autoscaling for peak season volume
+
 > **The framework is reusable because the contract is standardized, not because the raw data sources are the same.**
 
