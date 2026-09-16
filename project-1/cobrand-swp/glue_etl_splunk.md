@@ -381,10 +381,116 @@ Service Acct  — Single permission, StartExecution only
 **Question 3 — "How did you ensure data quality in a production pipeline?"**
 > "Data quality was a first-class concern built into every stage — not a post-processing check. At ingestion, Glue Data Quality rules validated row counts, null rates, and value ranges before data moved downstream. Between ingestion and unification, a dedicated DQ check state in Step Functions ran row count comparisons against prior hour baselines — a greater than 10 percent drop triggered an immediate alert and halted the pipeline before the unification job ran. At the feature layer, PSI scores on critical features detected distribution shifts that might indicate upstream data issues. And at the output layer, a final validation job checked prediction row counts and null rates before results were released to the downstream offer engine. The fail fast pattern throughout meant bad data never silently propagated — it was caught and escalated at the earliest possible stage."
 
-**Question 4 — "Why hourly grain instead of daily or event-level?"
+**Question 4 — "Why hourly grain instead of daily or event-level?"**
 
-> [Not yet answered — likely angle: business/latency tradeoff, near-real-time offers vs. the cost/complexity of finer-grained joins]
+> "The hourly grain was chosen because it matched the operational decision cycle and kept the feature table useful without exploding complexity. This was a business and engineering tradeoff: event-level data was too granular for the downstream model, while daily aggregation was too coarse for near-real-time customer or service behavior. Hourly gave enough temporal sensitivity for trend detection and operational alerts, while still being practical for a Glue + PySpark pipeline to join, deduplicate, and validate reliably. In the Shop with Points use case, the business needed actionable signals at a frequent cadence without paying the cost of extremely fine-grained joins or massive data skew."
 
-**Question 5 — "What happens on a Glue Data Quality Check failure — does the pipeline just halt for that hour, or is there backfill/replay?"
+> "It was also the right level for the product use case — we were building features for hourly behavior windows and rolling historical aggregates. That meant the ingestion and unification logic could be designed once, and then derived features like 30/60/90-day windows could be computed from a stable hourly base table. That gives both fast enough decision-making and manageable ETL complexity, which is exactly why the pipeline was built at the customer-hour or SEAL-window grain rather than raw event or daily-only level."
 
-> [Not yet answered — Glue Bookmark suggests idempotent reruns, so the recovery path likely involves a safe rerun once the source data issue is fixed, but needs a concrete answer on who/what triggers the rerun]
+**Question 5 — "What happens on a Glue Data Quality Check failure — does the pipeline just halt for that hour, or is there backfill/replay?"**
+
+> "The pipeline is designed to fail fast. If a Glue Data Quality or validation check fails, the Step Functions flow stops immediately before downstream jobs are allowed to run for that hour. That prevents bad data from silently propagating into the unified feature table or downstream model. In this architecture, the failure triggers an SNS alert and on-call workflow so the data issue is investigated and fixed before the next run."
+
+> "Recovery is handled through the Glue bookmark model and idempotent reruns. Each hour is treated as a separate partition or checkpoint, so once the root cause is fixed, the job can be rerun for the same hour without duplicating completed data. In normal operations, this means a targeted rerun of the failed partition rather than a full backfill of the entire dataset. If a historical issue genuinely requires replay, that is done intentionally and explicitly — but day-to-day production recovery is a safe rerun of the affected hour, not a broad reprocessing cycle."
+
+**Question 6 — "How did you build a reusable PySpark framework that worked across multiple APM data sources with different schemas and grains?"**
+
+> "The real challenge was not building a PySpark job for one APM source — it was making one downstream feature layer work across sources that were fundamentally different at the data-model level. Splunk is event-level and semi-structured, Snowflake is relational and entity-oriented, and Dynatrace is topology/entity-centric. None of them share a common grain, key, or update cadence. A naive join would fail because the same 'problem' is represented differently in each system — a raw log event in Splunk, a business entity record in Snowflake, and a monitored entity or alert in Dynatrace."
+
+> "The design change I made was to standardize on a common target grain: SEAL + time window. That matches how leadership makes decisions — they care about the health of a SEAL over a rolling 30-day period, not about the raw event or a tool-specific object. I then built a source-specific resolution layer for each system. Splunk events were aggregated up from raw logs into problem counts or service-level signals per SEAL and time window. Dynatrace entities were resolved from host/service/process level back up to the owning SEAL through topology or CMDB mapping. Snowflake already had SEAL-level keys, so it became the anchor and join reference for the final feature table."
+
+> "Once each source was mapped to the same grain, I normalized the signal semantics into a standard feature schema. Instead of a raw Splunk alert, a Dynatrace problem, or a Snowflake record all staying in their own custom shapes, I converted them into the same downstream model features — for example onboarded: bool, problem_count, services_instrumented, and other comparable metrics. That meant a new APM source could be plugged into the pipeline without redesigning the entire downstream model. The framework became reusable because every source had to conform to the same target grain and the same feature contract, not because every source had the same schema to begin with."
+
+> "This mattered because it removed a huge amount of repeated reconciliation work. Without this abstraction, every new model that needed APM data would have to rediscover schema mismatches, resolve source-specific keys, and reimplement the same join logic from scratch. That is exactly the kind of data-model design work that turns a 4-week integration into a 1-week reusable pattern — and it is a clear, concrete answer to what changed in the data model and why it was necessary."
+
+1)
+Flow when you introduce a new column in Glue + PySpark
+The safe pattern is:
+•
+Define the contract first
+◦
+Business/data science team confirms meaning, null handling, expected range, update cadence.
+◦
+This is captured in the feature register / schema contract, not just in code.
+•
+Add the field in the source ingestion layer
+◦
+If it is an extracted source signal, add it to the landing/raw schema (S3 partition + Glue catalog metadata).
+◦
+If the source is already in Snowflake/Glue, update the Data Catalog table definition or the ETL schema mapping.
+•
+Transform it in the PySpark job
+◦
+Read the landing data, create the derived column using withColumn, casts, coalesce, and business rules.
+◦
+Example: df = df.withColumn("new_feature", F.coalesce(F.col("raw_col"), F.lit(0)))
+◦
+Keep the feature nullable where appropriate, but enforce allowed types and defaults.
+•
+Write to the unified feature table
+◦
+Add the column to the downstream feature schema at the same grain (customer-hour or SEAL-window, depending on the use case).
+◦
+Write as a new Parquet/S3 partition and register/update the Glue table metadata.
+•
+Validate before release
+◦
+DQ checks: row count, null rate, value-range checks, coverage checks.
+◦
+Data contract validation against expected distribution/PSI if it is model-critical.
+◦
+Training-serving consistency check: ensure the new field is available in the same shape at training and inference.
+◦
+Breaking schema changes require a review/sign-off before release.
+Schema commit point:
+•
+The “schema commit” is effectively the Glue Data Catalog + table metadata + source code + Terraform/IaC definitions.
+•
+In production, you don’t just change code; you update the data contract and the table definition so every downstream job sees the same contract.
+•
+If it’s a breaking change, it should be versioned and approved; otherwise, it is treated as a nullable additive field.
+2. What happens on a Glue Data Quality Check failure?
+
+The pattern in this project is fail-fast, not silent continuation.
+
+- The Step Functions pipeline stops at the DQ state immediately.
+- No downstream job (unification, feature generation, model scoring) runs for that hour.
+- An SNS/CloudWatch alert is raised.
+- This is by design: bad data is not allowed to propagate.
+
+Recovery:
+
+- Because the pipeline uses Glue bookmarks and idempotent hourly runs, rerunning the failed hour is safe.
+- Once the source issue is fixed, the job reprocesses the affected partition/hour without duplicating already successful data.
+- So it is not “backfill everything”; it is usually a targeted rerun of the failed hour/partition.
+- If the issue is historical, you would backfill the affected historical partitions deliberately, but the normal production behavior is: halt → alert → repair → rerun same hour safely.
+
+3. How did you build a reusable PySpark framework across APM sources with different schemas and grains?
+
+The key was: don’t try to make all source schemas identical. Make all sources conform to one common target grain and feature contract.
+
+The design pattern was:
+
+- Define a common target grain
+  - Example: SEAL + time window (or customer + hour, depending on the business problem)
+  - This is the level where decisions are actually made.
+
+- Build source-specific adapters
+  - Splunk: raw event-level logs aggregated to service/problem counts per SEAL-window.
+  - Dynatrace: entity or host/service signals mapped up to SEAL via topology/CMDB lookup.
+  - Snowflake: already keyed by the business entity, so it acts as the join anchor.
+
+- Normalize the signals
+  - Each source emits a common standardized “feature row,” regardless of its native schema.
+  - Example fields: onboarded, problem_count, services_instrumented, alert_flag, etc.
+  - You convert raw source semantics into one common downstream schema.
+
+- Use a common PySpark transformation layer
+  - Same read -> resolve keys -> aggregate -> normalize -> join -> validate -> write pattern for each source.
+  - Only the adapter logic differs; the core pipeline is reused.
+
+Why this mattered:
+
+- Without this abstraction, every new APM source would require fresh key reconciliation and custom joins.
+- This pattern reduces 4-week custom integrations into a reusable 1-week or less source-onboarding flow.
+- In other words, the framework is reusable because the contract is standardized, not because the raw data sources are the same.
