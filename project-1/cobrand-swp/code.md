@@ -1015,6 +1015,13 @@ spark.stop()
 
 ## 6. PSI Monitoring — Post Feature Engineering
 
+Population Stability Index (PSI) is a statistical metric used to detect feature/data drift
+PSI
+KL divergence
+Jensen-Shannon divergence
+Wasserstein distance
+categorical distribution changes
+
 ```python
 import sys
 import boto3
