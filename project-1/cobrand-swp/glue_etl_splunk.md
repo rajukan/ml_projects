@@ -404,27 +404,48 @@ Service Acct  — Single permission, StartExecution only
 > "This mattered because it removed a huge amount of repeated reconciliation work. Without this abstraction, every new model that needed APM data would have to rediscover schema mismatches, resolve source-specific keys, and reimplement the same join logic from scratch. That is exactly the kind of data-model design work that turns a 4-week integration into a 1-week reusable pattern — and it is a clear, concrete answer to what changed in the data model and why it was necessary."
 
 1)
-Flow when you introduce a new column in Glue + PySpark
+
+# Flow When You Introduce a New Column in Glue + PySpark
+
 The safe pattern is:
-•
-Define the contract first
-◦
-Business/data science team confirms meaning, null handling, expected range, update cadence.
-◦
-This is captured in the feature register / schema contract, not just in code.
-•
-Add the field in the source ingestion layer
-◦
-If it is an extracted source signal, add it to the landing/raw schema (S3 partition + Glue catalog metadata).
-◦
-If the source is already in Snowflake/Glue, update the Data Catalog table definition or the ETL schema mapping.
-•
-Transform it in the PySpark job
-◦
-Read the landing data, create the derived column using withColumn, casts, coalesce, and business rules.
-◦
-Example: df = df.withColumn("new_feature", F.coalesce(F.col("raw_col"), F.lit(0)))
-◦
+
+## 1. Define the Contract First
+
+- Business/Data Science team confirms:
+  - Meaning
+  - Null handling
+  - Expected range
+  - Update cadence
+- Capture this in the **feature register / schema contract**, not just in code.
+
+## 2. Add the Field in the Source Ingestion Layer
+
+- If it is an extracted source signal:
+  - Add it to the **landing/raw schema**
+  - Update the S3 partition/schema
+  - Update Glue Catalog metadata
+- If the source is already in Snowflake/Glue:
+  - Update the **Data Catalog table definition**
+  - Update the ETL schema mapping
+
+## 3. Transform It in the PySpark Job
+
+- Read the landing data.
+- Create the derived column using:
+  - `withColumn`
+  - Casts
+  - `coalesce`
+  - Business rules
+
+Example:
+
+```python
+df = df.withColumn(
+    "new_feature",
+    F.coalesce(F.col("raw_col"), F.lit(0))
+)
+
+
 Keep the feature nullable where appropriate, but enforce allowed types and defaults.
 •
 Write to the unified feature table
