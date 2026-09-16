@@ -393,17 +393,7 @@ Service Acct  — Single permission, StartExecution only
 
 > "Recovery is handled through the Glue bookmark model and idempotent reruns. Each hour is treated as a separate partition or checkpoint, so once the root cause is fixed, the job can be rerun for the same hour without duplicating completed data. In normal operations, this means a targeted rerun of the failed partition rather than a full backfill of the entire dataset. If a historical issue genuinely requires replay, that is done intentionally and explicitly — but day-to-day production recovery is a safe rerun of the affected hour, not a broad reprocessing cycle."
 
-**Question 6 — "How did you build a reusable PySpark framework that worked across multiple APM data sources with different schemas and grains?"**
-
-> "The real challenge was not building a PySpark job for one APM source — it was making one downstream feature layer work across sources that were fundamentally different at the data-model level. Splunk is event-level and semi-structured, Snowflake is relational and entity-oriented, and Dynatrace is topology/entity-centric. None of them share a common grain, key, or update cadence. A naive join would fail because the same 'problem' is represented differently in each system — a raw log event in Splunk, a business entity record in Snowflake, and a monitored entity or alert in Dynatrace."
-
-> "The design change I made was to standardize on a common target grain: SEAL + time window. That matches how leadership makes decisions — they care about the health of a SEAL over a rolling 30-day period, not about the raw event or a tool-specific object. I then built a source-specific resolution layer for each system. Splunk events were aggregated up from raw logs into problem counts or service-level signals per SEAL and time window. Dynatrace entities were resolved from host/service/process level back up to the owning SEAL through topology or CMDB mapping. Snowflake already had SEAL-level keys, so it became the anchor and join reference for the final feature table."
-
-> "Once each source was mapped to the same grain, I normalized the signal semantics into a standard feature schema. Instead of a raw Splunk alert, a Dynatrace problem, or a Snowflake record all staying in their own custom shapes, I converted them into the same downstream model features — for example onboarded: bool, problem_count, services_instrumented, and other comparable metrics. That meant a new APM source could be plugged into the pipeline without redesigning the entire downstream model. The framework became reusable because every source had to conform to the same target grain and the same feature contract, not because every source had the same schema to begin with."
-
-> "This mattered because it removed a huge amount of repeated reconciliation work. Without this abstraction, every new model that needed APM data would have to rediscover schema mismatches, resolve source-specific keys, and reimplement the same join logic from scratch. That is exactly the kind of data-model design work that turns a 4-week integration into a 1-week reusable pattern — and it is a clear, concrete answer to what changed in the data model and why it was necessary."
-
-1)
+Question 6 -
 # Flow When You Introduce a New Column in Glue + PySpark
 
 The safe pattern is:
