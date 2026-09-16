@@ -370,7 +370,7 @@ Service Acct  — Single permission, StartExecution only
 
 ---
 
-## Three Questions You Must Be Ready For
+## Few Questions You Must Be Ready For
 
 **Question 1 — "What was the hardest engineering challenge you faced?"**
 > "The hardest challenge was discovering during data discovery that OneView records were not customer-centric — some were tied to product-level entities like points accounts and loan originations rather than a customer UUID. This meant a simple three-way join on customer UUID would have dropped a significant portion of OneView records silently, without any error. I had to design a resolution layer that separated OneView records by entity type and used Snowflake as a reference bridge to resolve product-level records back to a customer UUID before the unification join. Catching this during data discovery rather than after the pipeline was in production saved significant rework."
@@ -381,6 +381,10 @@ Service Acct  — Single permission, StartExecution only
 **Question 3 — "How did you ensure data quality in a production pipeline?"**
 > "Data quality was a first-class concern built into every stage — not a post-processing check. At ingestion, Glue Data Quality rules validated row counts, null rates, and value ranges before data moved downstream. Between ingestion and unification, a dedicated DQ check state in Step Functions ran row count comparisons against prior hour baselines — a greater than 10 percent drop triggered an immediate alert and halted the pipeline before the unification job ran. At the feature layer, PSI scores on critical features detected distribution shifts that might indicate upstream data issues. And at the output layer, a final validation job checked prediction row counts and null rates before results were released to the downstream offer engine. The fail fast pattern throughout meant bad data never silently propagated — it was caught and escalated at the earliest possible stage."
 
----
+**Question 4 — "Why hourly grain instead of daily or event-level?"
 
-Ready for your next prompt.
+> [Not yet answered — likely angle: business/latency tradeoff, near-real-time offers vs. the cost/complexity of finer-grained joins]
+
+**Question 5 — "What happens on a Glue Data Quality Check failure — does the pipeline just halt for that hour, or is there backfill/replay?"
+
+> [Not yet answered — Glue Bookmark suggests idempotent reruns, so the recovery path likely involves a safe rerun once the source data issue is fixed, but needs a concrete answer on who/what triggers the rerun]
