@@ -560,5 +560,50 @@ Only the adapter logic differs; the core pipeline is reused.
 
 > **The framework is reusable because the contract is standardized, not because the raw data sources are the same.**
 
+What I would expect you to know for the interview
 
+For this specific job description, I would make sure you're comfortable answering these questions:
+
+ETL
+How would you design a Glue pipeline for 5 TB/day?
+How does Spark process large datasets?
+What is a partition?
+What is a shuffle?
+When would you use broadcast join?
+What is data skew?
+How would you optimize a slow join?
+How do Glue Job Bookmarks work?
+How do you handle late-arriving data?
+How would you partition S3 data?
+How do you handle schema evolution?
+How do you deal with small files?
+ML pipeline
+How do you turn curated data into a training dataset?
+How do you prevent data leakage?
+How do you perform train/validation/test splitting?
+How do you make training and inference features consistent?
+What is training-serving skew?
+Where would Feature Store fit?
+How do you validate data before training?
+How do you validate a candidate model?
+Production
+How do you deploy a new model safely?
+What is champion/challenger?
+What is shadow deployment?
+What is canary deployment?
+How do you rollback?
+How do you monitor the pipeline?
+How do you monitor the model?
+How do you detect feature drift?
+How do you detect concept drift?
+How do you reproduce an old prediction?
+Versioning
+What do you version?
+What does MLflow track?
+What does Git track?
+What does S3 store?
+Why do you care about Python/Spark/Glue/SageMaker runtime versions?
+Where do schema migration SQLs live?
+What does Flyway do?
+What does Terraform do?
 I used both deliberately for different jobs: Glue ETL for the lighter, event-driven ingestion and unification jobs (Splunk/OneView ingestion, the DQ-gated unification step) where serverless and low-ops mattered, and PySpark on EMR for the heavier downstream compute — rolling 30/60/90-day aggregates and batch inference over 30K+ customers — where I wanted more control over cluster sizing and autoscaling for peak season volume
