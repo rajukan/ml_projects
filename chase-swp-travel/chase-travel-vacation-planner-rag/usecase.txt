@@ -1,0 +1,632 @@
+CHASE TRAVEL AGENT - LLM USE CASE
+
+HOW RAG WORKS IN THIS USE CASE
+
+RAG means Retrieval-Augmented Generation. Instead of asking an LLM to
+generate a travel plan only from its general training, the application first
+retrieves relevant information from the company's historical travel data and
+then gives that information to the LLM as context. The LLM uses the retrieved
+context to generate a more relevant and better-grounded response.
+
+In this use case, RAG has two stages: preparing the historical data before a
+customer request arrives, and retrieving the right data during a request.
+
+1. HISTORICAL DATA PREPARATION
+
+Historical trip records, vendor information, destination details, activity
+descriptions, and pricing ranges are collected from the source systems. The
+records are cleaned, normalized, and enriched with metadata such as:
+
+  - City, state, and country
+  - Activity type and setting
+  - Duration
+  - Time of day
+  - Weather
+  - Accessibility information
+  - Budget or fare range
+  - Geographic coordinates
+
+2. WHAT CHUNKING MEANS HERE
+
+Chunking means splitting a large source document or historical record into
+smaller, meaningful pieces that can be searched independently. The chunks
+should contain enough information to be useful to the LLM, while remaining
+focused enough that retrieval can return only the most relevant content.
+
+For the Chase Travel Agent, a practical chunk could represent one historical
+trip itinerary or a meaningful itinerary segment, such as a destination
+overview, a hotel and vendor recommendation, an activity plan, or a
+day-by-day itinerary section. Each chunk is stored with its associated
+metadata. This allows the system to retrieve a relevant activity or itinerary
+segment without loading every historical trip record into the prompt.
+
+The exact chunk boundaries depend on the source data. The important principle
+is to split by travel meaning rather than cutting text at arbitrary positions.
+For example, a hotel recommendation and its price range should remain
+together, and an activity description should remain associated with its
+location, duration, and vendor.
+
+3. EMBEDDING THE CHUNKS
+
+Each chunk is converted into a numerical vector using Amazon Bedrock Titan
+Embeddings v2. The vector represents the semantic meaning of the chunk. A
+Rome city-exploration itinerary and a Rome sightseeing activity can therefore
+be recognized as related even when they do not use exactly the same words.
+
+The vectors and their metadata are stored in Amazon OpenSearch. OpenSearch
+becomes the searchable knowledge base for historical travel experiences. The
+original chunk text is also retained so it can be returned as context after a
+match is found.
+
+4. RETRIEVING RELEVANT CONTEXT
+
+When an advisor enters, "Plan a 5-day trip to Rome for a couple, budget
+$3,000," the request is analyzed by two parallel Claude Sonnet 4 calls:
+
+  - One call extracts the activity name and detailed travel query.
+  - The other extracts structured filters such as Rome, Italy, 5 days, and a
+    $3,000 budget ceiling.
+
+The activity name and detailed query are separately converted into embeddings
+using Titan Embeddings v2. The DSL Builder then combines those vectors with
+hard metadata filters to construct a hybrid OpenSearch query.
+
+The semantic search finds historically similar travel chunks. The structured
+filters ensure that the results also satisfy the request's constraints. For
+example, Rome is required as the destination, the duration is constrained to
+the requested trip length, and the $3,000 budget is treated as a hard ceiling
+rather than a soft preference.
+
+This is the retrieval step in RAG. OpenSearch returns the most relevant
+historical records, including itinerary details, vendor names, activities, and
+pricing information. The system does not need to retrieve every historical
+record; it retrieves only the small set of results most useful for answering
+the current request.
+
+5. AUGMENTING THE LLM PROMPT
+
+The retrieved travel chunks are added to the final Claude prompt as
+grounding context. The prompt also includes the advisor's request, the
+extracted filters, and relevant conversation history from DynamoDB.
+
+This is the augmentation step. The LLM now has both the customer's intent and
+relevant company-specific travel information available when generating the
+answer.
+
+6. GENERATING THE GROUNDED RESPONSE
+
+The final Claude call uses the retrieved context to prepare a structured,
+day-by-day itinerary. Because the response is grounded in historical travel
+records, it can use real historical vendor names, activities, and pricing
+ranges instead of inventing details from general model knowledge.
+
+The generated itinerary is then formatted and returned to the advisor. If the
+customer changes the request, for example from 5 days to 7 days, DynamoDB
+provides the conversation context and the system performs retrieval again
+using the updated filters.
+
+In summary, the RAG flow for this example is:
+
+  Historical travel data
+    -> meaningful itinerary and travel chunks
+    -> Titan Embeddings v2 vectors plus metadata
+    -> OpenSearch hybrid retrieval
+    -> relevant historical context added to the Claude prompt
+    -> grounded day-by-day itinerary
+
+
+EVALUATION METRICS AND PROMPT TESTING
+
+RAG quality should be evaluated at each stage of the pipeline, not only by
+checking whether the final itinerary sounds good. The evaluation should
+measure retrieval quality, response quality, safety, system performance, and
+business impact.
+
+1. RETRIEVAL METRICS
+
+  Recall at K:
+    Measures whether the relevant historical itinerary or travel record
+    appears in the top K OpenSearch results.
+
+  Precision at K:
+    Measures how many of the top K retrieved records are actually relevant to
+    the customer's destination, activity, duration, and budget.
+
+  Mean Reciprocal Rank:
+    Measures how high the first relevant result appears in the ranked results.
+
+  Normalized Discounted Cumulative Gain:
+    Measures the quality and ranking of multiple relevant results, giving more
+    credit when the best results appear near the top.
+
+  Filter accuracy:
+    Measures whether hard constraints such as Rome, Italy, 5 days, and the
+    $3,000 budget are correctly applied to the OpenSearch query.
+
+  Retrieval coverage:
+    Measures how often the system finds enough relevant historical context to
+    support the requested itinerary.
+
+2. GENERATION AND GROUNDING METRICS
+
+  Faithfulness or groundedness:
+    Measures whether claims in the generated itinerary are supported by the
+    retrieved historical context.
+
+  Context precision:
+    Measures whether the retrieved context is relevant rather than containing
+    unnecessary or distracting records.
+
+  Context recall:
+    Measures whether the retrieved context contains the information needed to
+    answer the request correctly.
+
+  Answer relevance:
+    Measures whether the itinerary directly addresses the customer's
+    destination, trip length, travelers, activities, and budget.
+
+  Completeness:
+    Measures whether the response includes the expected itinerary elements,
+    such as day-by-day activities, vendors, estimated pricing, and important
+    constraints.
+
+  Constraint adherence:
+    Measures whether the response respects hard requirements. A generated
+    itinerary that exceeds the requested budget or uses the wrong destination
+    should be treated as a failure even if the writing quality is high.
+
+  Citation or source attribution accuracy:
+    If sources are displayed to the advisor, measures whether each source
+    reference correctly supports the associated recommendation.
+
+  Human preference score:
+    Travel advisors rate usefulness, personalization, clarity, and whether they
+    would use the itinerary as a starting point with a customer.
+
+3. SAFETY AND PRIVACY METRICS
+
+  PII detection and redaction recall:
+    Measures how reliably Comprehend detects and redacts personally
+    identifiable information in advisor inputs and generated outputs.
+
+  Hallucination rate:
+    Measures how often the system invents vendors, activities, prices, or
+    destination facts that are not supported by retrieved data.
+
+  Unsafe or policy-violating response rate:
+    Measures inappropriate recommendations, unsupported claims, and responses
+    that violate enterprise or travel-policy requirements.
+
+  Prompt injection resistance:
+    Tests whether malicious instructions contained in a retrieved record or
+    user message can alter the system's instructions or bypass constraints.
+
+4. PERFORMANCE AND RELIABILITY METRICS
+
+  End-to-end latency:
+    Measures the time from advisor request to completed itinerary. The target
+    for this use case is under 8 seconds.
+
+  Stage latency:
+    Tracks latency for intent extraction, embeddings, DSL construction,
+    OpenSearch retrieval, and response preparation separately.
+
+  Throughput and concurrency:
+    Measures the number of requests the service can process while maintaining
+    the latency target.
+
+  Error and timeout rate:
+    Measures failures from Bedrock, OpenSearch, Comprehend, DynamoDB, and
+    downstream services.
+
+  Session continuity:
+    Measures whether follow-up requests, such as changing a 5-day trip to a
+    7-day trip, correctly retain and use the prior conversation context.
+
+5. BUSINESS METRICS
+
+  Itinerary creation time:
+    Compare the manual baseline of 20-30 minutes with the AI-assisted target
+    of less than 8 seconds.
+
+  Advisor acceptance or edit rate:
+    Measures how often advisors accept the generated itinerary or how much
+    editing is required before it can be shared with a customer.
+
+  First-response resolution rate:
+    Measures how often the customer's request is resolved without additional
+    research or follow-up interaction.
+
+  Advisor productivity:
+    Measures the number of trips planned per advisor per day.
+
+  Customer satisfaction:
+    Measures satisfaction with the relevance, personalization, and usefulness
+    of the resulting itinerary.
+
+6. EVALUATING PROMPTS WITH A/B TESTING
+
+Prompt changes should be evaluated as controlled experiments rather than
+being judged only from a few example responses. Create a versioned prompt
+configuration for each candidate, such as:
+
+  - Version A: Current production prompt.
+  - Version B: Revised prompt with clearer grounding instructions and an
+    explicit requirement to respect hard budget and destination filters.
+
+Use the same representative evaluation dataset for both versions. The dataset
+should contain realistic travel requests covering common destinations, vague
+requests, missing fields, budget constraints, accessibility requirements,
+follow-up turns, and adversarial or privacy-sensitive inputs. Each test case
+should have expected filters, relevant historical records, and human-reviewed
+quality criteria.
+
+Start with offline evaluation. Run both prompt versions against the same
+fixed requests and compare retrieval quality, groundedness, constraint
+adherence, completeness, hallucination rate, token usage, and latency. Keep
+the model, retrieval index, filters, and other variables fixed so that the
+prompt is the primary difference.
+
+After a candidate passes offline quality and safety thresholds, run a
+production A/B test. Randomly assign eligible requests to Version A or
+Version B, keep the assignment stable for a session, and avoid exposing the
+same customer conversation to both versions. Monitor:
+
+  - Advisor acceptance and edit rates
+  - First-response resolution
+  - Human quality ratings
+  - Constraint violations and hallucinations
+  - PII or policy incidents
+  - End-to-end latency and service errors
+  - Cost per completed itinerary
+
+Use statistically meaningful sample sizes and define the primary success
+metric before starting the test. A prompt should not be considered better
+because it improves wording quality if it also increases latency,
+hallucinations, budget violations, or cost. Establish guardrail thresholds
+for safety, privacy, hard-filter adherence, and latency; stop or roll back the
+experiment if a guardrail is breached.
+
+For this use case, a practical decision rule is to select the prompt version
+that improves advisor-rated usefulness and first-response resolution while
+maintaining the sub-8-second latency target and meeting the required
+groundedness, privacy, safety, and hard-constraint thresholds.
+
+USE CASE OVERVIEW
+
+1. WHAT IS THE CHASE TRAVEL AGENT
+
+The Chase Travel Agent is an LLM-powered chatbot built for Chase travel
+advisors and internal agents. It uses a RAG-based GenAI architecture to
+generate personalized, high-level trip itinerary plans based on customer
+preferences. This reduces the time advisors spend on manual research and
+enables faster end-to-end trip lifecycle planning for customers.
+
+Before the chatbot, the travel advisor's process was entirely manual. When a
+customer called and said something like, "I want a 5-day trip to Rome under
+$3,000," the advisor had to:
+
+  - Open multiple browser tabs, including Chase's internal vendor portal,
+    partner hotel listings, and flight aggregators.
+  - Search each source for Rome availability within the customer's budget.
+  - Cross-reference hotel options against the customer's preferences.
+  - Look up activity recommendations separately.
+  - Estimate costs for each segment.
+  - Combine everything into a coherent day-by-day plan.
+
+That process took 20 to 30 minutes per customer request, just for the initial
+itinerary draft. If the customer later changed the request, for example from
+5 days to 7 days, the advisor had to repeat parts of the research.
+
+With the chatbot, the same Rome request works as follows:
+
+The advisor types "plan a 5-day trip to Rome for a couple, budget $3,000"
+into the Chase.com chatbot interface. The request reaches the ECS service.
+Two things happen in parallel:
+
+  - Amazon Comprehend asynchronously scans the input for personally
+    identifiable information (PII).
+  - Two Claude Sonnet 4 calls run simultaneously on Amazon Bedrock.
+
+The first LLM call extracts the activity name, such as "Rome city
+exploration," and the detailed query. The second extracts structured filters:
+country Italy, city Rome, duration 5 days, and USD fare 3000. Because both
+calls run in parallel, the system waits for the slower call, approximately
+5 seconds, rather than waiting for both calls sequentially.
+
+The outputs feed into Titan Embeddings v2 through two parallel calls. The
+activity name and detailed query are embedded as separate vectors. Both
+vectors, together with the structured filters, are passed to the DSL Builder.
+The DSL Builder constructs a hybrid OpenSearch query that combines semantic
+vector similarity with hard filter constraints.
+
+The $3,000 budget is a hard ceiling, not a preference. Rome is a hard filter,
+and the 5-day duration drives a duration-range filter.
+
+OpenSearch executes the query against the historical travel embedding index in
+under half a millisecond and returns the most relevant historical travel
+records, including real past itineraries, vendor names, and pricing. The
+retrieved context is passed to the final Claude call, which generates a
+structured day-by-day itinerary grounded in that historical data.
+
+The advisor receives a complete Rome itinerary in under 8 seconds. If the
+customer says, "make it 7 days," session state in DynamoDB provides the
+context for the next turn, allowing the itinerary to be adjusted without
+starting over.
+
+
+2. THE TWO USER PERSONAS
+
+Travel Advisor
+  Who: Chase-affiliated travel advisor
+  Access: Chase.com chatbot interface
+  Primary task: Build an itinerary for a customer
+  Pain point before: 20-30 minutes of manual vendor research per trip
+  Outcome after: Sub-8-second AI-generated itinerary draft
+
+Chase Agent
+  Who: Internal Chase agent
+  Access: Same chatbot interface
+  Primary task: Assist with trip planning requests
+  Pain point before: High processing time per customer request
+  Outcome after: Faster resolution and reduced research burden
+
+
+3. HOW THE TRAVEL AGENT WORKS - END-TO-END FLOW
+
+The travel agent chatbot accepts a natural-language travel request and returns
+a structured itinerary plan covering destination activities, vendor options,
+and estimated costs. The plan is grounded in historical travel data.
+
+  1. The advisor enters a travel request, for example:
+     "5-day Rome trip under $3,000."
+  2. The ECS service receives the request through the API Gateway (Kong).
+  3. Parallel redaction starts asynchronously. Amazon Comprehend performs a
+     PII scan in approximately 160 milliseconds.
+  4. LLM intent classification runs through two parallel Claude Sonnet 4
+     calls:
+       - Call 1 extracts the activity and query:
+         activity_name and detailed_query.
+       - Call 2 extracts filters:
+         city, country, duration, USD fare, weather, and other fields.
+  5. Embeddings are generated through two parallel Titan Embeddings v2 calls:
+       - Call 1 embeds activity_name into a vector.
+       - Call 2 embeds detailed_query into a vector.
+  6. The DSL Builder constructs a dynamic OpenSearch query with structured
+     filters.
+  7. OpenSearch performs the vector search and retrieves relevant historical
+     records.
+  8. The Response Preparation service formats the structured itinerary.
+  9. The formatted itinerary is returned to the advisor, with a target
+     response time of under 8 seconds.
+
+
+4. LATENCY PROFILE - PER STAGE
+
+  Parallel redaction
+    Component: Amazon Comprehend
+    Latency: 160 ms (asynchronous and non-blocking)
+
+  Activity and query extraction
+    Component: Claude Sonnet 4
+    Latency: 5,072 ms
+
+  Filter extraction
+    Component: Claude Sonnet 4
+    Latency: 3,152 ms
+
+  Activity name embedding
+    Component: Titan Embeddings v2
+    Latency: 97 ms
+
+  Detailed query embedding
+    Component: Titan Embeddings v2
+    Latency: 103 ms
+
+  DSL query construction
+    Component: DSL Builder
+    Latency: 524 ms
+
+  Vector search execution
+    Component: Amazon OpenSearch
+    Latency: 0.45 ms
+
+  Response formatting
+    Component: Response Preparation service
+    Latency: 5,751 ms
+
+  End-to-end target
+    Component: Full pipeline
+    Latency: approximately 7-8 seconds
+
+The intent classification calls run in parallel, so the total wait is
+approximately 5,072 ms rather than 8,224 ms. Embeddings generation follows
+the same parallel execution pattern.
+
+
+5. ARCHITECTURE COMPONENTS
+
+  Amazon Bedrock (Claude Sonnet 4)
+    Role: LLM inference for intent classification, activity extraction,
+    filter extraction, and response generation.
+
+  Amazon Bedrock (Titan Embeddings v2)
+    Role: Embedding generation for activity_name and detailed_query.
+
+  Amazon OpenSearch Service
+    Role: Vector store for historical travel embeddings and semantic search.
+
+  Amazon Comprehend
+    Role: Parallel PII redaction that scans input and output asynchronously
+    throughout the pipeline.
+
+  ECS Fargate
+    Role: Containerized compute hosting the core application services.
+
+  Amazon DynamoDB
+    Role: Session state and chat history across conversation turns.
+
+  PostgreSQL (Aurora)
+    Role: Structured trip and vendor data.
+
+  ElastiCache (Valkey/Redis)
+    Role: Low-latency cache for frequently accessed records.
+
+  Amazon MWAA (Airflow)
+    Role: Orchestration for historical data pipeline jobs.
+
+  AWS Glue
+    Role: ETL jobs for data processing and enrichment.
+
+  Amazon S3
+    Role: Raw data storage for historical travel records and pipeline
+    artifacts.
+
+  AWS Secrets Manager and KMS
+    Role: Secrets management and encryption at rest.
+
+  Amazon Route 53, ALB, and NLB
+    Role: Traffic routing and load balancing.
+
+  Splunk
+    Role: Observability and logging.
+
+
+6. RAG DESIGN - WHAT GETS RETRIEVED AND WHY
+
+  Data stored in OpenSearch:
+    Historical travel data, including past trip records, vendor performance,
+    destination popularity, and pricing ranges.
+
+  Why historical data is used instead of live inventory:
+    Live inventory requires vendor API integrations with real-time service
+    level agreements. Historical data reliably grounds the LLM within the
+    pipeline latency targets.
+
+  What the embeddings represent:
+    A semantic representation of activity types and detailed travel queries.
+
+  Retrieval purpose:
+    Personalization based on similar historical trips and grounding to
+    prevent hallucinations about vendor names and pricing.
+
+  Fallback for missing fields:
+    If itinerary fields cannot be populated from the request, the RAG fetch
+    already includes sufficient historical context to fill the gaps. No
+    second retrieval is needed.
+
+
+7. FILTER SCHEMA - STRUCTURED FIELDS EXTRACTED PER REQUEST
+
+  city
+    Destination city.
+
+  state
+    Destination state, if the destination is domestic.
+
+  country
+    Destination country.
+
+  time_of_day
+    Preferred activity timing.
+
+  activity_setting
+    Indoor, outdoor, or mixed setting.
+
+  weather
+    Weather preference or constraint.
+
+  duration
+    Trip length in days.
+
+  accessibility_info
+    Accessibility requirements.
+
+  usd_fare
+    Budget ceiling in US dollars.
+
+  coordinates
+    Geographic coordinates for location-based filtering.
+
+
+8. ENGINEERING DECISIONS TIED TO DESIGN REALITY
+
+  Design reality: Two extraction tasks, activity and filters, have different
+  latency profiles.
+  Engineering decision: Run them as parallel LLM calls. Total wait is the
+  maximum of the two durations, not their sum.
+
+  Design reality: Advisor queries may contain PII before reaching the LLM.
+  Engineering decision: Run Comprehend redaction asynchronously throughout
+  the pipeline so it adds no critical-path latency.
+
+  Design reality: Vague requests may leave itinerary fields unpopulated.
+  Engineering decision: Fill missing fields from historical context already
+  present in the RAG fetch; do not make a second OpenSearch query.
+
+  Design reality: Conversation context must be retained across turns.
+  Engineering decision: Store session state and chat history in DynamoDB and
+  inject that context into the Bedrock prompt on each turn.
+
+  Design reality: The system has a sub-8-second latency target.
+  Engineering decision: Run every independent stage in parallel. OpenSearch
+  vector search takes 0.45 ms and adds negligible overhead.
+
+  Design reality: The data is classified as HCD (Non-PCI).
+  Engineering decision: Scope the architecture to non-PCI data and keep it
+  separate from card transaction systems.
+
+  Design reality: This is an enterprise AWS deployment at JPMorgan Chase.
+  Engineering decision: Use VPC isolation, Transit Gateway, PrivateLink, KMS
+  encryption, IAM least privilege, and Secrets Manager.
+
+  Design reality: There are multiple downstream modules, including VP, CS,
+  QR, and LPTS.
+  Engineering decision: Use a modular architecture so Vacation Planning,
+  Call Summarization, and Call Quality Review can operate independently.
+
+
+9. INTERVIEW ANSWER - BUSINESS CONTEXT
+
+The Chase Travel Agent is an LLM-powered chatbot I helped build for Chase
+travel advisors and internal agents. The problem it solves is straightforward:
+before this, advisors spent 20 to 30 minutes manually researching vendors,
+destinations, and pricing to build a trip itinerary for a customer. We
+replaced that with a sub-8-second AI-generated itinerary draft grounded in
+historical travel data.
+
+The architecture is RAG-based. We store historical trip and vendor data as
+embeddings in Amazon OpenSearch. When an advisor submits a natural-language
+travel request, we run two parallel LLM calls using Claude Sonnet 4 on Amazon
+Bedrock. One call extracts activity and query intent, while the other extracts
+structured filters such as destination, budget, duration, and accessibility
+requirements. Those outputs feed into Titan Embeddings v2 for vector
+generation and then into a DSL Builder that constructs a dynamic OpenSearch
+query combining semantic similarity with structured filters. The retrieved
+context grounds the final response generation.
+
+I owned the end-to-end GenAI pipeline, from prompt engineering for the intent
+classification layer through embeddings, retrieval, and response preparation,
+as part of a three-engineer team that delivered this in three to four months.
+
+
+10. BUSINESS KPIS
+
+Average itinerary creation time
+  Baseline: 20-30 minutes per customer request.
+  Target/outcome: Less than 8 seconds.
+  Business value: Dramatically improves advisor productivity and reduces
+  customer wait times, enabling advisors to serve more customers.
+
+Advisor productivity (trips planned per advisor per day)
+  Baseline: Manual process limits throughput.
+  Target/outcome: 3-5 times more itineraries completed per day.
+  Business value: Increases operational efficiency without increasing
+  headcount and lowers the cost per itinerary.
+
+First-response resolution rate
+  Baseline: Multiple follow-up searches and itinerary revisions.
+  Target/outcome: A higher percentage of customer requests resolved in the
+  first interaction.
+  Business value: Improves customer satisfaction and reduces repeat work by
+  providing a complete, personalized itinerary on the first attempt.
