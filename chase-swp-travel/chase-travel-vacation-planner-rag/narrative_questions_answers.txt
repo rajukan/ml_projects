@@ -39,16 +39,11 @@ end-to-end latency
 target is 7 to 8 seconds.
 
 Question 4 — LLM and Prompt Design
-We chose Claude Sonnet 4 on Amazon Bedrock for intent classification and response generation because it offered the instruction-following fidelity and structured output reliability needed for
-a
-production travel planning use case. Bedrock also gave us the enterprise controls JPMorgan Chase requires, including VPC endpoints, KMS, and IAM.
+We chose Claude Sonnet 4 on Amazon Bedrock for intent classification and response generation because it offered the instruction-following fidelity and structured output reliability needed for a production travel planning use case. Bedrock also gave us the enterprise controls JPMorgan Chase requires, including VPC endpoints, KMS, and IAM.
 
-For prompt engineering, we used a system prompt to define the travel agent persona, set the response rubric, and constrain the output format. The rubric specified required itinerary fields such as destination, day-by-day
-activities,
-vendor categories, estimated cost per segment, and accessibility notes. This created consistent structured output across diverse natural-language inputs.
+For prompt engineering, we used a system prompt to define the travel agent persona, set the response rubric, and constrain the output format. The rubric specified required itinerary fields such as destination, day-by-day activities, vendor categories, estimated cost per segment, and accessibility notes. This created consistent structured output across diverse natural-language inputs.
 
-We intentionally used two separate LLM calls instead of a single combined prompt. A focused prompt for activity and query extraction performs better than a prompt trying to do two jobs at once. Separating the calls also supports
-independent retry scopes. If filter extraction fails, it does not invalidate the activity extraction result, which improves both accuracy and resilience.
+We intentionally used two separate LLM calls instead of a single combined prompt. A focused prompt for activity and query extraction performs better than a prompt trying to do two jobs at once. Separating the calls also supports independent retry scopes. If filter extraction fails, it does not invalidate the activity extraction result, which improves both accuracy and resilience.
 
 Question 5 — Retrieval Design and RAG
 The OpenSearch index stores historical travel data as dense vector embeddings, including past trip records, destination profiles, vendor performance history, and pricing distributions. We
@@ -71,13 +66,9 @@ vendor
 data when relational queries are needed. ElastiCache with Valkey provides sub-millisecond cache hits for frequently accessed records, such as popular destination profiles.
 
 Question 7 — Security and Infrastructure
-The entire architecture runs within JPMorgan Chase’s VPC with PrivateLink endpoints, so no traffic to Bedrock, OpenSearch, or AWS services traverses the public internet. This is a
-non-PCI,
-HCD Non-PCI environment, which defines the compliance boundary and data handling requirements.
+The entire architecture runs within JPMorgan Chase’s VPC with PrivateLink endpoints, so no traffic to Bedrock, OpenSearch, or AWS services traverses the public internet. This is a non-PCI, HCD Non-PCI environment, which defines the compliance boundary and data handling requirements.
 
-Customer-facing data uses tokenized identifiers, so raw account numbers and PII do not enter the LLM context. PII detection via Amazon Comprehend runs as an additional guardrail on both input and output. AWS Secrets Manager holds
-all
-API credentials and connection strings, KMS encryption applies at rest across S3 and DynamoDB, and IAM roles follow least privilege so the ECS task role has only the permissions it needs.
+Customer-facing data uses tokenized identifiers, so raw account numbers and PII do not enter the LLM context. PII detection via Amazon Comprehend runs as an additional guardrail on both input and output. AWS Secrets Manager holds all API credentials and connection strings, KMS encryption applies at rest across S3 and DynamoDB, and IAM roles follow least privilege so the ECS task role has only the permissions it needs.
 
 Question 8 — Collaboration and Delivery
 This was a three-engineer team delivering the core GenAI pipeline over three to four months, from architecture design through UAT. I owned the end-to-end GenAI pipeline, including prompt
