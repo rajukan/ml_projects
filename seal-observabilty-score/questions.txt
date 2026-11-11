@@ -1,148 +1,81 @@
+```
 what if I ask why mae it is not a differentiable function?
-
-Yes — that is a very good interview question, and the correct answer is to distinguish the training algorithm's optimization objective from the evaluation metric.
-
+Yes -- that is a very good interview question, and the correct answer is to distinguish the training algorithm's optimization objective from the evaluation metric.
 You can say:
-
 "You're right that MAE is not differentiable at zero. But I'm using MAE primarily as an evaluation metric, not necessarily as the loss function that XGBoost optimizes. For this business problem, MAE is valuable because it's directly interpretable as average score error. The model can use a differentiable or otherwise supported training objective, while I evaluate the final predictions using MAE."
-
 Why MAE isn't differentiable
-
 MAE is:
-
 MAE = (1/n) * sum |y_i - y_hat_i|
-
 The absolute-value function has a kink at zero.
-
 For |x|, the derivative is:
-
 -1 when x < 0
 +1 when x > 0
-
 and technically the derivative is undefined at x = 0.
-
 But that doesn't make MAE a bad evaluation metric.
-
 The key distinction
-
 Think about two separate questions:
-
 1. How do I train the model?
-
 That's where optimization matters.
-
 For example, depending on the implementation, we could use a regression objective such as squared error:
-
 MSE = (1/n) * sum (y - y_hat)^2
-
 which has a straightforward gradient.
-
 2. How do I judge whether the predictions are good?
-
 That's where I use MAE because the business understands the result:
-
-"Our model is off by an average of 5.8 points on the 1–100 SEAL health score."
-
+"Our model is off by an average of 5.8 points on the 1-100 SEAL health score."
 That's much easier to communicate than:
-
 "Our MSE is 33.6."
-
 But there's an even better answer for XGBoost
-
 If someone pushes you:
-
 "But XGBoost can optimize different objectives. Why not just optimize MAE directly?"
-
 You can say:
-
 "We could consider an L1/absolute-error objective, but I wouldn't choose the training objective solely because it's also my evaluation metric. I'd compare objectives empirically using a temporal validation set. For example, I'd compare squared-error and absolute-error objectives and select the one that produces the best business-relevant validation performance, particularly MAE and Risk-band recall."
-
 That's a much stronger answer.
-
 You're saying:
-
 Loss function is not necessarily the same thing as the evaluation metric.
-
 They are related, but they serve different purposes.
-
 Why MAE is particularly appropriate for your project
-
 Your score is bounded approximately between 1 and 100.
-
 Suppose the actual scores are:
-
 Actual = 80, Prediction = 75, Error = 5
 Actual = 60, Prediction = 65, Error = 5
 Actual = 20, Prediction = 25, Error = 5
-
 MAE says:
-
 "Average error = 5 score points."
-
 That's intuitive.
-
 It also treats errors linearly.
-
 A 10-point error is twice as large as a 5-point error.
-
 That's reasonable for a health score where the score itself has a meaningful scale.
-
 Why RMSE is still useful
-
 I'd keep the earlier recommendation:
-
 Primary metric: MAE
-
 Secondary metric: RMSE
-
 Because RMSE tells you something MAE doesn't.
-
 Suppose Model A has errors:
-
 5, 5, 5, 5, 5
-
 And Model B has errors:
-
 0, 0, 0, 0, 25
-
 RMSE heavily penalizes the large 25-point error.
-
 For your SEAL project, that matters because:
-
 "Predicting an unhealthy SEAL as healthy can be much more dangerous than making a small score error."
-
 So I'd use MAE to communicate typical score accuracy, and RMSE to expose large prediction failures.
-
 One more important interview nuance
-
 Don't say:
-
 "MAE is better because it is not differentiable."
-
 That's backwards.
-
 Say:
-
-"MAE is not differentiable at zero, which is relevant when choosing an optimization loss. But I'm choosing MAE primarily as an evaluation metric because it maps directly to the business meaning of the 1–100 score. The training objective can be selected separately and validated empirically."
-
+"MAE is not differentiable at zero, which is relevant when choosing an optimization loss. But I'm choosing MAE primarily as an evaluation metric because it maps directly to the business meaning of the 1-100 score. The training objective can be selected separately and validated empirically."
 That's the polished answer.
-
 If they then ask:
-
 "Then what loss would you actually train XGBoost with?"
-
 I'd be prepared to discuss squared error, absolute error, and Huber loss, because the choice of training objective is a separate modeling decision from choosing MAE as the primary evaluation metric.
-
+------------------------------------------------------------------------------
 2. why no date feature and also why Future health score ? it should be just seal score?
 I would include the date in the dataset, but I would not normally give the raw date itself to the model.
 Example a seal_id and snapshot_date are essential because they tell us which SEAL and when the observation was made.
-
 But:
 snapshot_date = 2026-07-15
 usually shouldn't be passed directly into model.
-
 Instead, if there is a genuine time effect, derive meaningful temporal features such as:
-
 seal_age_days
 days_since_onboarding
 days_since_last_activity
@@ -152,48 +85,31 @@ days_since_last_farm_break
 month
 quarter
 days_since_last_release
-
 The most important one for your problem is probably SEAL age / time since onboarding, not calendar date.
-
 Why?
-
 Suppose the model learns:
-
 "July SEALs tend to have higher scores."
-
 That's probably useless and potentially dangerous.
-
 But:
-
 "A SEAL that has been onboarded for 180 days and has had no activity for 60 days tends to deteriorate."
-
 That's meaningful.
-
 So I would have:
-
 snapshot_date
-
 in the dataset for temporal ordering and auditing, but generally not as a raw predictive feature.
-
+------------------------------------------------------------------------------
 explain the connection between optuna to mlflow to sagemaker?
-
 Optuna                    MLflow                   SageMaker
-(Find best params)   →   (Track and register)  →  (Serve in production)
-
+(Find best params)   ->   (Track and register)  ->  (Serve in production)
 Optuna and mlflow are cloud agnostic, tomorrow the switch from sagemaker to say databricks should be easy.
-
-
-**Step 1: Optuna runs trials and MLflow logs each one**
-```python
+------------------------------------------------------------------------------
+Step 1: Optuna runs trials and MLflow logs each one
 import optuna
 import mlflow
-
 def objective(trial):
     # Optuna suggests hyperparameters
     n_estimators = trial.suggest_int("n_estimators", 100, 1000)
     max_depth    = trial.suggest_int("max_depth", 3, 10)
     learning_rate = trial.suggest_float("learning_rate", 0.01, 0.3)
-
     # MLflow logs that trial
     with mlflow.start_run(nested=True):
         mlflow.log_params({
@@ -201,7 +117,6 @@ def objective(trial):
             "max_depth":     max_depth,
             "learning_rate": learning_rate
         })
-
         model = XGBClassifier(
             n_estimators=n_estimators,
             max_depth=max_depth,
@@ -209,41 +124,31 @@ def objective(trial):
         )
         model.fit(X_train, y_train)
         score = model.score(X_val, y_val)
-
         # MLflow logs the result
         mlflow.log_metric("val_accuracy", score)
         mlflow.sklearn.log_model(model, "model")
-
     return score
-
 # Optuna runs 50 trials
 with mlflow.start_run(run_name="optuna_study"):
     study = optuna.create_study(direction="maximize")
     study.optimize(objective, n_trials=50)
-```
-
 At this point:
 - Optuna ran 50 trials with different hyperparameters
 - MLflow logged all 50 runs with params and metrics
-- Best params are in `study.best_params`
+- Best params are in study.best_params
 - Best model artifact is stored in MLflow
-
-
-**Step 2: MLflow promotes the best model to the registry**
-```python
+------------------------------------------------------------------------------
+Step 2: MLflow promotes the best model to the registry
 # find the best run
 best_run = mlflow.search_runs(
     order_by=["metrics.val_accuracy DESC"]
 ).iloc[0]
-
 best_run_id = best_run.run_id
-
-# register it — this is the promotion gate
+# register it -- this is the promotion gate
 mlflow.register_model(
     model_uri=f"runs:/{best_run_id}/model",
     name="fraud-detection-model"
 )
-
 # transition to production stage
 client = mlflow.tracking.MlflowClient()
 client.transition_model_version_stage(
@@ -251,24 +156,17 @@ client.transition_model_version_stage(
     version=1,
     stage="Production"
 )
-```
-
 At this point:
 - The best model from 50 Optuna trials is registered
 - It has a version number
 - It is marked Production in MLflow registry
 - The artifact is stored and ready to be pulled
-
----
-
-**Step 3: SageMaker pulls the registered model and serves it**
-```python
+------------------------------------------------------------------------------
+Step 3: SageMaker pulls the registered model and serves it
 import boto3
 import mlflow.sagemaker
-
 # pull the production model from MLflow registry
 model_uri = "models:/fraud-detection-model/Production"
-
 # deploy to SageMaker endpoint
 mlflow.sagemaker.deploy(
     app_name="fraud-detection-endpoint",
@@ -278,68 +176,48 @@ mlflow.sagemaker.deploy(
     execution_role_arn="arn:aws:iam::your-account:role/SageMakerRole",
     instance_type="ml.m5.xlarge"
 )
-```
-
 At this point:
 - SageMaker pulls the model artifact directly from MLflow
 - Wraps it in a Docker container automatically
 - Deploys it as a REST endpoint
 - Returns a URL your application calls for predictions
-
----
-
-**The complete picture:**
-
-```
-Optuna trial 1  ─┐
-Optuna trial 2  ─┤  all logged    MLflow          SageMaker
-Optuna trial 3  ─┤  ─────────→   Registry    →   Endpoint
-...              │               Production       REST API
-Optuna trial 50 ─┘               version         predictions
-                                     ↑
+------------------------------------------------------------------------------
+The complete picture:
+Optuna trial 1  -+
+Optuna trial 2  -+  all logged    MLflow          SageMaker
+Optuna trial 3  -+  --------->   Registry    ->   Endpoint
+...              |               Production       REST API
+Optuna trial 50 -+               version         predictions
+                                     ^
                               human reviews
                               and approves
                               promotion here
-```
-
 Optuna
 - Responsibility: Find the best hyperparameters
 - Output: Best parameters
 - Who uses it: Data Scientist
 - When: Experimentation
 - Cost: Free
-
 MLflow
 - Responsibility: Track, compare, and register models
 - Output: Registered model artifact
 - Who uses it: Data Scientist + ML Lead
 - When: Experimentation + handoff
 - Cost: Free or Azure-hosted
-
 SageMaker
 - Responsibility: Serve models at scale
 - Output: REST endpoint
 - Who uses it: Application / DevOps
 - When: Production
 - Cost: Pay per instance-hour
-
----
-
-**The human decision point:**
-
-The critical thing to emphasize in the interview is that the promotion from MLflow to SageMaker is not automatic — there is a human review gate:
-
-```
-Optuna → MLflow (Staging) → [Human reviews metrics] → MLflow (Production) → SageMaker
-```
-
-> *"We do not automatically promote models to production. Optuna finds the best hyperparameters, MLflow tracks all candidates and stages the winner, but a senior data scientist or ML lead reviews the staged model — checking not just accuracy but fairness metrics, data drift, and business impact — before approving the transition to Production stage which triggers the SageMaker deployment."*
-
---
-Our SEAL scoring pipeline has two distinct ingestion patterns. Incident, APM, and vulnerability data lives in Snowflake — we use the Snowflake PySpark connector to push the SQL aggregation down into Snowflake and pull only the computed features, which is more efficient than pulling raw rows. SLO breach data comes from an internal Service Status API — we fetch that via a Python REST client in batches to respect rate limits, then convert it to a PySpark DataFrame to join with the Snowflake-sourced features
-
-----
-
+------------------------------------------------------------------------------
+The human decision point:
+The critical thing to emphasize in the interview is that the promotion from MLflow to SageMaker is not automatic -- there is a human review gate:
+Optuna -> MLflow (Staging) -> [Human reviews metrics] -> MLflow (Production) -> SageMaker
+"We do not automatically promote models to production. Optuna finds the best hyperparameters, MLflow tracks all candidates and stages the winner, but a senior data scientist or ML lead reviews the staged model -- checking not just accuracy but fairness metrics, data drift, and business impact -- before approving the transition to Production stage which triggers the SageMaker deployment."
+------------------------------------------------------------------------------
+Our SEAL scoring pipeline has two distinct ingestion patterns. Incident, APM, and vulnerability data lives in Snowflake -- we use the Snowflake PySpark connector to push the SQL aggregation down into Snowflake and pull only the computed features, which is more efficient than pulling raw rows. SLO breach data comes from an internal Service Status API -- we fetch that via a Python REST client in batches to respect rate limits, then convert it to a PySpark DataFrame to join with the Snowflake-sourced features
+------------------------------------------------------------------------------
 +----------------------------------+          +----------------------------------+
 |            Snowflake             |          |        Service Status API        |
 |  Incidents, APM, vulnerabilities |          |         SLO breach data          |
@@ -347,99 +225,74 @@ Our SEAL scoring pipeline has two distinct ingestion patterns. Incident, APM, an
                  |                                   |
                  | Snowflake connector               | Python API client
                  v                                   v
-
                  +----------------------------------+
                  |             PySpark              |
                  | Joins, aggregations, 30d windows |
                  +----------------------------------+
                                  |
                                  v
-
                  +----------------------------------+
                  |      Feature Engineering         |
                  | 1 row per SEAL, 25+ features     |
                  +----------------------------------+
                                  |
                                  v
-
                  +----------------------------------+
                  |        Iceberg Table on S3       |
                  | SEAL features, time travel       |
                  +----------------------------------+
                                  |
                                  v
-
                  +----------------------------------+
                  |      XGBoost Scoring Model       |
                  +----------------------------------+
                         /              \
                        /                \
                       v                  v
-
       +-----------------------+   +-----------------------+
       |        MLflow         |   |       SageMaker       |
       +-----------------------+   +-----------------------+
-
-Iceberg is a table format for data lakes — think of it as a layer that sits on top of your parquet files and makes them behave like a proper database table.
-
+Iceberg is a table format for data lakes -- think of it as a layer that sits on top of your parquet files and makes them behave like a proper database table.
 The problem it solves:
-
 Without Iceberg, parquet on S3 is just files:
-
 s3://jpmc-datalake/seal_features/
     part-00000.parquet
     part-00001.parquet
     part-00002.parquet
-
 Problems with raw parquet:
-
-No ACID transactions — two writers corrupt each other
-No schema evolution — adding a column breaks everything
-No time travel — cannot query yesterday's data
-No deletes — you cannot remove a specific SEAL record
-Full scan always — no partition pruning intelligence
-
+No ACID transactions -- two writers corrupt each other
+No schema evolution -- adding a column breaks everything
+No time travel -- cannot query yesterday's data
+No deletes -- you cannot remove a specific SEAL record
+Full scan always -- no partition pruning intelligence
 What Iceberg adds on top:
-
-S3 (storage — still parquet files underneath)
-      ↑
+S3 (storage -- still parquet files underneath)
+      ^
 Iceberg Table Format (metadata layer)
-      ↑
+      ^
 PySpark / Snowflake / Trino (query engines)
-
-Iceberg sits between your query engine and the raw files — it manages metadata, snapshots, and schema.
-
+Iceberg sits between your query engine and the raw files -- it manages metadata, snapshots, and schema.
 Here is the full SEAL pipeline with Iceberg replacing raw parquet writes:
-
-
-
-```
 Snowflake + Service Status API
-      ↓
+      v
 PySpark (joins, aggregations, window functions)
-      ↓ billions of raw rows in
-      ↓ 50,000 feature rows out
+      v billions of raw rows in
+      v 50,000 feature rows out
 Iceberg Table on S3 (replaces raw parquet)
-      ↓
+      v
 Pandas (reads via PyIceberg)
-      ↓
+      v
 XGBoost / Scoring Model
-      ↓
+      v
 MLflow (track experiment)
-      ↓
+      v
 SageMaker (serve score)
-```
-
----
-
-**Step 1: Configure Spark with Iceberg support**
-
-```python
+------------------------------------------------------------------------------
+Step 1: Configure Spark with Iceberg support
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 import os
-
 spark = SparkSession.builder \
     .appName("SEAL_Scoring_Pipeline") \
     .config("spark.jars.packages",
@@ -454,13 +307,8 @@ spark = SparkSession.builder \
     .config("spark.sql.catalog.glue.warehouse",
             "s3://jpmc-datalake/iceberg/") \
     .getOrCreate()
-```
-
----
-
-**Step 2: Ingest from Snowflake
-
-```python
+------------------------------------------------------------------------------
+Step 2: Ingest from Snowflake
 snowflake_options = {
     "sfURL":       "jpmc.snowflakecomputing.com",
     "sfUser":      "service_account",
@@ -469,7 +317,6 @@ snowflake_options = {
     "sfSchema":    "INCIDENTS",
     "sfWarehouse": "COMPUTE_WH"
 }
-
 incidents_df = spark.read \
     .format("snowflake") \
     .options(**snowflake_options) \
@@ -486,35 +333,23 @@ incidents_df = spark.read \
         WHERE incident_date >= DATEADD(day, -30, CURRENT_DATE)
     """) \
     .load()
-
 apm_df = spark.read \
     .format("snowflake") \
     .options(**snowflake_options) \
     .option("dbtable", "OBSERVABILITY_DB.APM.APM_METRICS") \
     .load()
-
 vuln_df = spark.read \
     .format("snowflake") \
     .options(**snowflake_options) \
     .option("dbtable", "OBSERVABILITY_DB.VULNERABILITIES.FARM_BREAKS") \
     .load()
-```
-
----
-
-**Step 3: Ingest from Service Status API — same as before**
-
-```python
+------------------------------------------------------------------------------
+Step 3: Ingest from Service Status API -- same as before
 seal_ids = [f"SEAL_{i:06d}" for i in range(1000, 2000)]
 slo_pandas_df = fetch_slo_data_from_api(seal_ids)
 slo_df = spark.createDataFrame(slo_pandas_df)
-```
-
----
-
-**Step 4: Feature engineering — same as before**
-
-```python
+------------------------------------------------------------------------------
+Step 4: Feature engineering -- same as before
 incident_features = incidents_df \
     .groupBy("seal_id") \
     .agg(
@@ -529,7 +364,6 @@ incident_features = incidents_df \
         F.sum("customer_impact").alias("total_customer_impact_30d"),
         F.sum("financial_loss").alias("total_financial_loss_30d")
     )
-
 slo_features = slo_df \
     .groupBy("seal_id") \
     .agg(
@@ -541,7 +375,6 @@ slo_features = slo_df \
             (F.col("severity") == "critical"), 1).otherwise(0))
          .alias("critical_slo_breaches")
     )
-
 seal_features = incidents_df \
     .select("seal_id").distinct() \
     .join(incident_features, "seal_id", "left") \
@@ -549,14 +382,9 @@ seal_features = incidents_df \
     .join(apm_df,            "seal_id", "left") \
     .join(vuln_df,           "seal_id", "left") \
     .fillna(0) \
-    .withColumn("snapshot_date", F.current_date())  # ← add date for partitioning
-```
-
----
-
-**Step 5: Write to Iceberg — replaces raw parquet write**
-
-```python
+    .withColumn("snapshot_date", F.current_date())  # <- add date for partitioning
+------------------------------------------------------------------------------
+Step 5: Write to Iceberg -- replaces raw parquet write
 # create Iceberg table if it does not exist
 spark.sql("""
     CREATE TABLE IF NOT EXISTS glue.seal_db.seal_features (
@@ -577,49 +405,34 @@ spark.sql("""
     PARTITIONED BY (snapshot_date)
     LOCATION 's3://jpmc-datalake/iceberg/seal_features/'
 """)
-
-# write today's features — ACID guaranteed
+# write today's features -- ACID guaranteed
 seal_features.writeTo("glue.seal_db.seal_features") \
     .overwritePartitions()  # only overwrites today's partition, not historical data
-
 print(f"SEAL features written to Iceberg: {seal_features.count()} rows")
-```
-
----
-
-**Step 6: Time travel — reproduce any historical score**
-
-```python
+------------------------------------------------------------------------------
+Step 6: Time travel -- reproduce any historical score
 # read today's features
 df_today = spark.read \
     .table("glue.seal_db.seal_features") \
     .filter(F.col("snapshot_date") == "2026-08-16") \
     .toPandas()
-
-# time travel — reproduce last month's features for audit
+# time travel -- reproduce last month's features for audit
 df_last_month = spark.read \
     .option("as-of-timestamp", "2026-07-16T00:00:00.000") \
     .table("glue.seal_db.seal_features") \
     .toPandas()
-
-# time travel by snapshot ID — exact reproduction
+# time travel by snapshot ID -- exact reproduction
 df_snapshot = spark.read \
     .option("snapshot-id", "8270633134546")  # from Iceberg metadata
     .table("glue.seal_db.seal_features") \
     .toPandas()
-```
-
----
-
-**Step 7: Row level operations — impossible with raw parquet**
-
-```python
+------------------------------------------------------------------------------
+Step 7: Row level operations -- impossible with raw parquet
 # delete a decommissioned SEAL
 spark.sql("""
     DELETE FROM glue.seal_db.seal_features
     WHERE seal_id = 'SEAL_001000'
 """)
-
 # update mission critical flag
 spark.sql("""
     UPDATE glue.seal_db.seal_features
@@ -627,29 +440,21 @@ spark.sql("""
     WHERE seal_id = 'SEAL_001500'
     AND snapshot_date = '2026-08-16'
 """)
-
 # add a new feature column without rewriting all data
 spark.sql("""
     ALTER TABLE glue.seal_db.seal_features
     ADD COLUMN composite_risk_score DOUBLE
 """)
-```
-
----
-
-**Step 8: Pandas reads from Iceberg for model training**
-
-```python
+------------------------------------------------------------------------------
+Step 8: Pandas reads from Iceberg for model training
 import pandas as pd
 from pyiceberg.catalog import load_catalog
-
-# Option A — via PySpark then toPandas
+# Option A -- via PySpark then toPandas
 df = spark.read \
     .table("glue.seal_db.seal_features") \
     .filter(F.col("snapshot_date") == "2026-08-16") \
     .toPandas()
-
-# Option B — directly via PyIceberg (no Spark needed)
+# Option B -- directly via PyIceberg (no Spark needed)
 catalog = load_catalog("glue", **{
     "type": "glue",
     "region_name": "us-east-1"
@@ -658,16 +463,11 @@ table = catalog.load_table("seal_db.seal_features")
 df = table.scan(
     row_filter="snapshot_date = '2026-08-16'"
 ).to_pandas()
-
 print(df.shape)
-# (50000, 12) — one row per SEAL, ready for XGBoost
-```
-
----
-
-**What changed vs raw parquet — summary:**
+# (50000, 12) -- one row per SEAL, ready for XGBoost
+------------------------------------------------------------------------------
+What changed vs raw parquet -- summary:
 PARQUET vs ICEBERG
-
 +-------------------------+--------------------------------------+----------------------------------------+
 | Feature                 | Raw Parquet                          | Iceberg                                |
 +-------------------------+--------------------------------------+----------------------------------------+
@@ -680,11 +480,7 @@ PARQUET vs ICEBERG
 | Audit trail             | None                                 | Full snapshot history                  |
 | Regulatory reproduction | Manual and painful                   | One query with timestamp               |
 +-------------------------+--------------------------------------+----------------------------------------+
-
----
-
-**How to say it in the interview:**
-
-> *"We write SEAL features to an Iceberg table on S3 rather than raw parquet. The key reason in a financial services context is regulatory — if a compliance team asks us to reproduce the exact SEAL score for a specific application from six months ago, Iceberg time travel gives us that in one query. With raw parquet we would have had to manually version and archive every daily file. Iceberg also gives us row-level deletes when a SEAL is decommissioned and schema evolution when we add new observability features — both of which were painful with raw parquet."*
-
-
+------------------------------------------------------------------------------
+How to say it in the interview:
+"We write SEAL features to an Iceberg table on S3 rather than raw parquet. The key reason in a financial services context is regulatory -- if a compliance team asks us to reproduce the exact SEAL score for a specific application from six months ago, Iceberg time travel gives us that in one query. With raw parquet we would have had to manually version and archive every daily file. Iceberg also gives us row-level deletes when a SEAL is decommissioned and schema evolution when we add new observability features -- both of which were painful with raw parquet."
+```
