@@ -1,0 +1,814 @@
+# Enterprise Agentic Observability Chatbot
+## Project Architecture and Technical Notes – Version 2
+
+## 1. Project Overview
+
+I am developing an enterprise agentic chatbot primarily designed for Site Reliability Engineers (SREs) and production support teams.
+
+The objective is to provide a conversational interface through which engineering teams can retrieve application, repository, and observability information across enterprise systems without manually navigating multiple tools.
+
+### Current integrations
+
+- **Bitbucket / Code MCP:** Repository discovery and code-related information.
+- **Splunk MCP:** Application endpoint performance and telemetry, including P95/P99 latency.
+
+### Potential future integrations
+
+- **Dynatrace MCP:** Retrieve and reconcile observability information across enterprise systems.
+- **Operational triage capabilities:** Evolve the chatbot into a more comprehensive operational investigation assistant.
+
+Dynatrace integration and cross-system triage are future possibilities, not confirmed implemented capabilities.
+
+---
+
+## 2. Business Problem
+
+SRE engineers and production support teams frequently switch between enterprise systems to investigate application behavior.
+
+For example, retrieving endpoint performance information may require engineers to:
+
+1. Identify all Bitbucket repositories associated with an application or CID.
+2. Discover relevant endpoints across those repositories.
+3. Navigate to Splunk.
+4. Construct or execute searches for endpoint performance.
+5. Retrieve P95/P99 latency information.
+6. Consolidate the results.
+
+This creates manual effort and increases the time required to access operational information.
+
+The chatbot simplifies this workflow through a conversational interface that coordinates specialized agents and enterprise MCP integrations.
+
+The broader objective is to reduce manual tool navigation, improve information accessibility, and eventually support operational triage.
+
+---
+
+## 3. Technology Stack
+
+### Confirmed technologies
+
+- Google Agent Development Kit (ADK)
+- Smart SDK (security layer built on top of Google ADK)
+- Agent Skills / SKILL.md
+- Model Context Protocol (MCP)
+- Enterprise MCP registry
+- Enterprise FED/service account and associated entitlements
+- Bitbucket / Code MCP
+- Splunk MCP
+- ADK session state
+- SQLite session persistence when configured and available
+
+### Architectural responsibility separation
+
+| Component | Responsibility |
+|---|---|
+| Google ADK | Agent development and execution foundation |
+| Smart SDK | Security layer and agent/tool integration capabilities |
+| Agent Skills | Agent-specific instructions, rules and procedures |
+| Supervisor | Reasoning, orchestration and delegation |
+| Specialized executors | Bounded enterprise capabilities |
+| MCP client/toolset | Connects executors to MCP servers |
+| MCP server | Exposes enterprise tools and capabilities |
+| MCP registry | Enterprise MCP service discovery/access configuration |
+| ADK session state | Stores selected conversational/task context |
+
+MCP provides the integration boundary. It is not the reasoning or orchestration engine.
+
+---
+
+## 4. Skill-Driven Agent Architecture
+
+The implementation uses three explicitly defined agents, each with its own dedicated skill.
+
+| Agent | Skill | Responsibility |
+|---|---|---|
+| Supervisor | Supervisor SKILL.md | Reasoning, routing, delegation and consolidation |
+| Code executor | Code agent SKILL.md | Repository and endpoint discovery |
+| Splunk executor | Splunk agent SKILL.md | Endpoint performance and telemetry retrieval |
+
+### How skills are used
+
+- Each agent has its own skill instructions and behavioral rules.
+- SKILL.md files provide agent-specific procedures.
+- The project loads skill instructions into agent instructions on each turn.
+- Skills do not require a separate `load_skill` invocation during normal execution.
+- Routing information is generated from executor skill metadata, including `when_to_use` or `description` frontmatter.
+
+Important distinction:
+
+A skill provides instructions and procedures. An agent is the executable entity that uses those instructions.
+
+The implementation explicitly defines the agents rather than assuming that loading three skills automatically creates three independent agents.
+
+---
+
+## 5. Application Entry Point and Agent Construction
+
+The application entry point is:
+
+`build_gene_agent()`
+
+This function returns the supervisor agent.
+
+The supervisor is the primary entry point for user requests.
+
+The supervisor is responsible for:
+
+- Understanding the user's request.
+- Reasoning about the required capabilities.
+- Determining which specialized executor should handle the task.
+- Delegating tasks.
+- Receiving executor responses.
+- Consolidating the results into a conversational answer.
+
+The supervisor and executors can use different model configurations.
+
+Executors use `build_model()` with the default model section, while the supervisor can use a separate `supervisor_model_section`.
+
+This allows the orchestration agent and specialized executors to have different model configurations.
+
+---
+
+## 6. Multi-Agent Orchestration: AgentTool Pattern
+
+The implementation uses Smart SDK `AgentTool` wrappers for supervisor-to-executor delegation.
+
+It does not use ADK's `sub_agents` transfer mechanism for this interaction.
+
+### AgentTool delegation
+
+The supervisor invokes a specialized executor as a callable tool.
+
+The execution pattern is:
+
+1. Supervisor reasons about the request.
+2. Supervisor invokes the relevant executor through AgentTool.
+3. Executor performs its assigned task.
+4. Executor returns its response.
+5. Control returns to the supervisor.
+6. Supervisor determines the next action or consolidates the result.
+
+This preserves orchestration control within the supervisor.
+
+### Why this distinction matters
+
+AgentTool invocation and sub-agent transfer are different control-flow patterns.
+
+In this implementation:
+
+- The supervisor retains control of the orchestration workflow.
+- Specialized executors perform bounded tasks.
+- The supervisor can invoke additional executors after receiving previous results.
+- Executor responses return to the supervisor rather than being described as a permanent handoff of control.
+
+---
+
+## 7. Code MCP Executor
+
+The Code executor handles repository discovery and code-related information.
+
+Its responsibilities include:
+
+- Discovering Bitbucket repositories associated with an application or CID.
+- Retrieving relevant repository information.
+- Discovering endpoints where supported by the Code MCP capability.
+- Returning repository and endpoint information to the supervisor.
+
+Example request:
+
+"Get all Bitbucket repositories for application ABC."
+
+Execution:
+
+1. Supervisor identifies the Code executor as the appropriate capability.
+2. Supervisor invokes the Code executor using AgentTool.
+3. Code executor invokes its configured Code MCP toolset.
+4. Code MCP retrieves the relevant repository information.
+5. Code executor returns its result to the supervisor.
+
+### Additional Code executor capabilities
+
+The implementation includes an optional process-wide, TTL-based in-memory cache.
+
+Cache behavior:
+
+- Caching is configurable.
+- Failed responses are not cached.
+- Empty responses are not cached.
+- Truncated responses are not cached.
+
+The implementation also applies tool-response deduplication and truncation controls.
+
+---
+
+## 8. Splunk MCP Executor
+
+The Splunk executor handles endpoint performance retrieval.
+
+Its responsibilities include:
+
+- Retrieving application endpoint performance information.
+- Retrieving P95/P99 latency.
+- Executing the relevant Splunk MCP tools.
+- Returning structured performance results to the supervisor.
+
+Example requests:
+
+- Retrieve P95 latency for a specific endpoint.
+- Retrieve P95/P99 latency for all endpoints associated with an application.
+
+### MCP ownership
+
+The supervisor does not invoke Splunk MCP tools directly.
+
+Instead:
+
+1. Supervisor invokes the Splunk executor through AgentTool.
+2. Splunk executor owns its configured MCP toolset.
+3. The MCP toolset connects to the Splunk MCP server.
+4. Splunk executor invokes tools such as `search_splunk`.
+5. Results return to the supervisor through AgentTool.
+
+Illustrative response structure:
+
+```json
+{
+  "endpoint": "/api/customer",
+  "p95_latency": 450,
+  "p99_latency": 820,
+  "unit": "ms",
+  "time_range": "last_60_minutes",
+  "data_found": true
+}
+```
+
+This is illustrative and not a confirmed production response schema.
+
+---
+
+## 9. End-to-End Execution Flow
+
+Consider the request:
+
+"Get P95 latency for all endpoints for application ABC."
+
+### Execution sequence
+
+**Step 1: User request**
+
+The user submits a natural-language question.
+
+**Step 2: Supervisor reasoning**
+
+The supervisor identifies that repository and endpoint discovery is required before performance retrieval.
+
+**Step 3: Code executor invocation**
+
+The supervisor invokes the Code executor through AgentTool.
+
+**Step 4: Code MCP execution**
+
+The Code executor invokes the relevant Code MCP capability to discover repositories and relevant endpoint information.
+
+**Step 5: Results return to supervisor**
+
+The Code executor returns its results. Control returns to the supervisor.
+
+**Step 6: Splunk executor invocation**
+
+The supervisor determines that Splunk performance retrieval is required and invokes the Splunk executor.
+
+**Step 7: Splunk MCP execution**
+
+The Splunk executor invokes the relevant Splunk MCP capabilities.
+
+**Step 8: Endpoint-level fan-out**
+
+The implementation supports bounded parallelism for multiple endpoint requests, with a configured maximum fan-out of five.
+
+The exact implementation of the five-way fan-out still requires verification.
+
+**Step 9: Results return to supervisor**
+
+Splunk returns performance results, which the executor passes back to the supervisor.
+
+**Step 10: Response consolidation**
+
+The supervisor consolidates the available information into a conversational response.
+
+### Conceptual architecture
+
+```text
+                        User
+                          |
+                          v
+                  Supervisor Agent
+                   (Supervisor Skill)
+                          |
+                          |
+              Smart SDK AgentTool
+                          |
+                          v
+                   Code Executor
+                    (Code Skill)
+                          |
+                          v
+                       Code MCP
+                          |
+                          v
+                Repository / Endpoint Data
+                          |
+                          v
+                  Supervisor Agent
+                          |
+                          |
+              Smart SDK AgentTool
+                          |
+                          v
+                  Splunk Executor
+                   (Splunk Skill)
+                          |
+                          v
+                    Splunk MCP
+                          |
+                          v
+              Endpoint Performance Results
+                          |
+                          v
+                  Supervisor Agent
+                          |
+                          v
+                  Consolidated Answer
+                          |
+                          v
+                         User
+```
+
+This is a sequential dependency between the Code and Splunk stages, with bounded endpoint-level parallel execution.
+
+The exact context-transfer contract between executors has not yet been established.
+
+---
+
+## 10. Routing and Tool Planning
+
+The supervisor's routing guidance is generated dynamically from the configured executors.
+
+The routing table is built using executor skill metadata, including:
+
+- `when_to_use`
+- `description`
+
+Relevant implementation functions include:
+
+- `_routing_table_section()`
+- `routing_summary()`
+- `plan_tools()`
+
+### Tool planning behavior
+
+The `plan_tools()` implementation:
+
+- Resolves declared tool names to configured toolsets.
+- Rejects unknown tool declarations with `ConfigError`.
+- Deliberately drops recognized Copilot-only built-in tools that are unavailable in the Python runtime.
+- Maps multiple declared Splunk tool names sharing a prefix to a single filtered toolset where appropriate.
+
+This is useful because the same agent configuration files are designed to support more than one host/runtime.
+
+The Python runtime uses Smart SDK AgentTool wiring rather than assuming every declared Copilot built-in is available.
+
+### Endpoint discovery constraint
+
+A plain request to list endpoints is intended to use the Code executor chain.
+
+It does not automatically authorize a Splunk search.
+
+This is an important example of controlling unnecessary tool invocation based on the user's actual intent.
+
+---
+
+## 11. MCP Connectivity and Enterprise Security
+
+The architecture uses an enterprise MCP registry.
+
+The current understanding of the access flow is:
+
+1. A FED or service account receives the necessary access and entitlements.
+2. The enterprise MCP registry manages available MCP services and access configuration.
+3. The application configures MCP clients/toolsets using the registry and associated configuration.
+4. Specialized executors invoke their permitted MCP capabilities.
+
+### MCP connection strategy
+
+The project supports:
+
+- Streamable HTTP connections.
+- Registry-based MCP connection configuration.
+
+Toolsets connect lazily on their first tool invocation.
+
+Building the agent graph does not require the MCP server to be reachable.
+
+### Startup validation
+
+The application calls `probe_agent_tools()` during startup.
+
+This resolves and counts the configured tools to help identify MCP resolution failures before user requests are processed.
+
+This is important because an agent configured with missing tools could otherwise behave as though it has capabilities that are not actually available.
+
+### Security questions still requiring verification
+
+- Is the identity shared through a service account or delegated per user?
+- How are application/CID entitlements enforced?
+- What security controls does Smart SDK provide?
+- Are MCP calls audited?
+- How are tool outputs validated?
+- How are prompt injection risks from tool outputs addressed?
+
+---
+
+## 12. Parallel Execution and Concurrency Controls
+
+The implementation supports independent executor calls in the same supervisor turn.
+
+A `BoundedAgentTool` wrapper uses a semaphore to limit concurrent executor calls.
+
+The supervisor instructions allow independent calls to be issued together.
+
+### Two separate concurrency controls
+
+**A. Executor concurrency**
+
+`BoundedAgentTool` limits concurrent AgentTool calls through semaphore-based control.
+
+**B. Endpoint fan-out**
+
+The endpoint retrieval workflow has a configured maximum fan-out of five.
+
+These controls should not be confused.
+
+The exact relationship between the endpoint fan-out and executor semaphore configuration remains to be verified.
+
+### Splunk tool-call budget
+
+The implementation also includes a `before_tool_callback` that counts selected Splunk tool invocations per executor invocation.
+
+The default budget is eight.
+
+Calls beyond the configured budget are refused.
+
+Important distinction:
+
+- Maximum endpoint fan-out: five.
+- Default Splunk tool-call budget: eight.
+
+They control different aspects of execution.
+
+---
+
+## 13. Splunk Expanding Time-Window Strategy
+
+The Splunk integration uses an expanding search window.
+
+Confirmed behavior from the project handoff:
+
+- Initial search window: 60 minutes.
+- Maximum search window: seven days.
+- Search windows can expand progressively.
+- No separate retry mechanism is currently implemented.
+
+The exact expansion increments and stopping conditions have not yet been documented.
+
+Expanding the time window should be described as a search-window strategy, not as a retry mechanism.
+
+Outstanding questions:
+
+- What triggers the next window?
+- What are the exact increments?
+- Does the search stop when sufficient data is found?
+- What happens when no data is found after seven days?
+- How are partial results represented?
+
+---
+
+## 14. Memory and Session Management
+
+The code walkthrough established that the project has explicit memory functionality.
+
+There are two relevant mechanisms.
+
+### A. Explicit application memory
+
+The supervisor has a `remember` tool.
+
+It writes selected values into ADK session state.
+
+Generated instruction placeholders retrieve those values on later turns.
+
+Examples of information that can be retained include:
+
+- Application name or CID.
+- Selected repository.
+- Endpoint information.
+- Relevant investigation context.
+
+This supports conversational continuity.
+
+### B. Conversation/session persistence
+
+The application uses ADK session services.
+
+When database sessions are enabled and available, SQLite is used to persist session history and state.
+
+If persistence cannot be established, the service falls back to in-memory sessions.
+
+The actual production configuration still needs confirmation.
+
+### Memory categories
+
+| Memory type | Purpose | Current understanding |
+|---|---|---|
+| Conversation memory | Preserve previous conversational context | ADK session history |
+| Session memory | Retain information within a session | ADK session state |
+| Task memory | Track workflow progress | Partially represented by explicitly remembered values |
+| Long-term memory | Retain useful information across separate sessions | Not established |
+
+Do not claim that Redis, DynamoDB, vector databases, or a dedicated memory service are implemented.
+
+### Example
+
+User: "Get all repositories for application ABC."
+
+The chatbot retrieves repository information.
+
+User: "Now get P95 latency for all its endpoints."
+
+The explicit memory mechanism can retain selected information such as application and endpoint context for subsequent turns.
+
+The exact mechanism for transferring one executor's complete response to another executor remains to be established.
+
+---
+
+## 15. Tool Result Management and Context Protection
+
+The implementation includes an `after_tool_callback` that applies `cap_tool_response()`.
+
+Its purpose is to prevent oversized tool results from consuming excessive model context.
+
+The behavior includes:
+
+1. Removing duplicate results.
+2. Checking response size.
+3. Shrinking over-budget responses.
+4. Marking affected results as partial.
+
+This is important in enterprise repository and telemetry searches where tools may return large volumes of information.
+
+A truncated response must not be represented as a complete result.
+
+---
+
+## 16. Skill Helper Script Execution
+
+The project supports helper scripts associated with skills.
+
+Important implementation details:
+
+- The ADK code executor is configured as inert.
+- Skill helper scripts are exposed through a separate `run_skill_script` function tool.
+- Only Python files in that skill's `scripts/` directory are accepted.
+- Python runs in isolated mode.
+- An empty environment is used.
+- Execution has a timeout.
+
+This separates skill-specific helper execution from unrestricted code execution.
+
+---
+
+## 17. Timing and Performance Instrumentation
+
+The project includes `time_agent_calls()`.
+
+It wraps agent callbacks to record:
+
+- Tool execution durations.
+- LLM/model execution durations.
+
+The wrappers preserve existing callback behavior.
+
+This provides a foundation for measuring agent-level and tool-level latency.
+
+Additional production metrics worth evaluating include:
+
+- End-to-end request latency.
+- Agent invocation count.
+- MCP invocation count.
+- Model token usage.
+- Tool failures.
+- Executor concurrency.
+- Truncation frequency.
+- Cache hit rate.
+- Partial-result rate.
+
+These additional metrics should be described as proposed unless their instrumentation is confirmed.
+
+---
+
+## 18. Error Handling and Resilience
+
+Confirmed safeguards include:
+
+- Startup tool resolution checks.
+- Configuration errors for unknown tool declarations.
+- Splunk tool-call budget enforcement.
+- Semaphore-based concurrency control.
+- Tool-result truncation.
+- Exclusion of failed, empty and truncated responses from Code executor caching.
+
+Not yet confirmed:
+
+- MCP connection retry behavior.
+- Agent invocation timeouts.
+- Circuit breakers.
+- Automatic fallback executors.
+- Partial failure recovery.
+- Splunk server unavailability handling.
+- Structured error propagation to the supervisor.
+
+Do not claim that these resilience patterns are implemented until verified.
+
+---
+
+## 19. Future Architecture Enhancements
+
+### A. Dynatrace MCP integration
+
+A future integration could retrieve corresponding Dynatrace telemetry and service information.
+
+Potential workflow:
+
+1. Discover repositories and endpoints.
+2. Retrieve P95/P99 information from Splunk.
+3. Retrieve corresponding information from Dynatrace.
+4. Reconcile information across systems.
+5. Present relevant findings and discrepancies.
+
+This would extend the chatbot into a cross-system observability assistant.
+
+### B. Operational triage agent
+
+The longer-term vision is to evolve the chatbot into an operational triage assistant.
+
+Potential capabilities:
+
+- Correlate information across Bitbucket, Splunk and Dynatrace.
+- Retrieve application and service context.
+- Investigate latency and performance anomalies.
+- Identify relevant operational signals.
+- Consolidate evidence.
+- Assist SREs with production investigations.
+
+The triage workflow and autonomy level have not yet been implemented or finalized.
+
+---
+
+## 20. Business Value and Proposed KPIs
+
+The primary business objective is to reduce manual effort associated with retrieving information across enterprise systems.
+
+Potential KPIs:
+
+| KPI | Measurement |
+|---|---|
+| Time to answer | Time required to fulfill engineering requests |
+| Tool-switching reduction | Reduction in manual navigation across enterprise systems |
+| Task completion rate | Percentage of requests successfully fulfilled |
+| Routing accuracy | Correct executor selection |
+| MCP invocation success | Successful MCP calls relative to total calls |
+| Repository discovery accuracy | Correctness of repository lookup |
+| Endpoint discovery accuracy | Correctness of endpoint identification |
+| P95/P99 correctness | Accuracy against reference Splunk queries |
+| Response latency | End-to-end chatbot latency |
+| Partial-result rate | Frequency of incomplete retrievals |
+| User adoption | Usage by SRE and production support teams |
+
+No measured business improvements or percentage reductions have been provided yet.
+
+These are proposed measurement criteria, not achieved results.
+
+---
+
+## 21. Key Senior-Level Architecture Discussion Points
+
+### Why supervisor-based orchestration?
+
+The system needs to coordinate specialized enterprise capabilities.
+
+The supervisor interprets requests, determines which executors are needed, sequences dependent tasks, and consolidates results.
+
+### Why AgentTool instead of ADK sub-agent transfer?
+
+The AgentTool pattern allows the supervisor to invoke executors as callable tools and regain control after each executor returns.
+
+This supports explicit orchestration and multi-step workflows.
+
+### Why separate executors?
+
+Repository discovery and telemetry retrieval have different responsibilities, toolsets and instructions.
+
+Separating them creates bounded capabilities and supports future extensibility.
+
+### Why skill-driven agents?
+
+Skills provide reusable, agent-specific procedures and behavioral constraints.
+
+They separate the agent's operational instructions from the underlying orchestration and MCP integration mechanisms.
+
+### Why MCP?
+
+MCP provides a standardized integration boundary for enterprise tools.
+
+The agents perform reasoning; MCP provides access to external capabilities.
+
+### Why bounded concurrency?
+
+Multiple independent requests can be executed concurrently while semaphore-based controls constrain resource consumption.
+
+### Why explicit memory?
+
+It reduces the need for users to repeat application identifiers, repositories and endpoint context across conversational turns.
+
+### Why result truncation?
+
+Large tool outputs can consume model context and degrade response quality. Deduplication and truncation help control context consumption while marking partial results.
+
+### Why startup tool probing?
+
+It helps identify MCP tool-resolution problems before agents begin handling user requests.
+
+---
+
+## 22. Outstanding Technical Discovery Questions
+
+### Skills and execution
+
+1. What is the exact Agent Skills directory structure?
+2. How are skill instructions loaded into agent instructions on each turn?
+3. How are agent sessions created and maintained?
+4. Are the supervisor and executors sharing any session state?
+
+### Supervisor and context
+
+5. What is the exact AgentTool input/output contract?
+6. How are Code executor results passed to Splunk executor?
+7. Does the supervisor validate results between stages?
+8. How are ambiguous requests handled?
+9. How are previous results reused?
+
+### Splunk
+
+10. What are the exact Splunk MCP tool names?
+11. Does the integration use predefined queries or dynamically constructed SPL?
+12. What are the expanding-window increments?
+13. What are the stopping conditions?
+14. What happens when no data is found after seven days?
+15. How are partial failures represented?
+16. How is the five-way endpoint fan-out implemented?
+
+### Security
+
+17. What security controls does Smart SDK enforce?
+18. Is MCP identity shared or user-specific?
+19. How are application/CID entitlements checked?
+20. Are MCP calls audited?
+21. How are tool outputs protected against prompt injection?
+
+### Memory
+
+22. Is SQLite persistence enabled in the production deployment?
+23. Does session state survive service restarts?
+24. Is memory isolated by user and session?
+25. How are stale or incorrect remembered values handled?
+
+### Evaluation and operations
+
+26. How is routing accuracy evaluated?
+27. How are P95/P99 results validated against reference queries?
+28. How are token usage and MCP costs tracked?
+29. What happens when an MCP service is unavailable?
+30. Are timeouts, circuit breakers or fallback responses implemented?
+
+---
+
+## 23. Interview Narrative: Core Project Positioning
+
+The project can be positioned as follows:
+
+"I developed a skill-driven, supervisor-based multi-agent observability chatbot using Google ADK and Smart SDK. The architecture consists of a supervisor that coordinates specialized Code and Splunk executors through AgentTool wrappers. Each executor has its own skill instructions and MCP toolset, allowing repository discovery and telemetry retrieval to remain separate bounded capabilities.
+
+The supervisor reasons about the user's request, delegates work to the appropriate executor, receives the results, and orchestrates subsequent steps. The system also incorporates bounded concurrency, MCP tool-call budgets, session-based memory, tool-result truncation, optional caching, startup tool validation, and agent/tool latency instrumentation.
+
+The objective is to simplify how SRE and production support teams retrieve information across enterprise systems. The longer-term direction is to introduce Dynatrace integration and evolve the chatbot toward cross-system operational triage."
+
+This narrative describes the established implementation without claiming unverified business impact or future capabilities as completed features.
