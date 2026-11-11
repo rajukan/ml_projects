@@ -1,5 +1,4 @@
 Question 1 — Business Problem and Impact
-Answer:
 Before this system existed, Chase travel advisors were manually researching destinations, vendors, pricing, and trip constraints across multiple sources. Each itinerary took 20 to 30
 minutes of analyst effort. The problem affected the advisor experience, internal operations, and customer response time because people spent valuable time on repetitive research instead of higher-value decisions.
 
@@ -11,7 +10,6 @@ After implementation, the business changed materially. Advisors could generate a
 instead of generic model reasoning. That created clear operational value: faster turnaround, lower cost per trip planning workflow, greater consistency, and better scalability without increasing staffing in the same proportion.
 
 Question 2 — What Is the Chase Travel Agent
-Answer:
 The Chase Travel Agent is an LLM-powered chatbot built for Chase travel advisors and internal agents. It replaces the manual research process with a GenAI pipeline that returns
 structured itinerary drafts in under 8 seconds. The system is grounded in historical travel data so the output is accurate, defensible, and not hallucinated.
 
@@ -19,7 +17,6 @@ The core use case is vacation planning. An advisor types a request like "plan a 
 itinerary with vendor options and estimated costs. The value is dual: faster trip planning for customers and lower research effort for advisors.
 
 Question 3 — Architecture and Data Flow
-Answer:
 The architecture is RAG-based, meaning retrieval-augmented generation. Instead of asking the LLM to invent itinerary details from its training data, we retrieve historical travel records
 from Amazon OpenSearch and use them as grounding context. This reduces hallucination and keeps the answer tied to real trip data.
 
@@ -34,7 +31,6 @@ OpenSearch executes this query in under half a millisecond against the historica
 target is 7 to 8 seconds.
 
 Question 4 — LLM and Prompt Design
-Answer:
 We chose Claude Sonnet 4 on Amazon Bedrock for intent classification and response generation because it offered the instruction-following fidelity and structured output reliability needed for
 a production travel planning use case. Bedrock also gave us the enterprise controls JPMorgan Chase requires, including VPC endpoints, KMS, and IAM.
 
@@ -45,7 +41,6 @@ We intentionally used two separate LLM calls instead of a single combined prompt
 independent retry scopes. If filter extraction fails, it does not invalidate the activity extraction result, which improves both accuracy and resilience.
 
 Question 5 — Retrieval Design and RAG
-Answer:
 The OpenSearch index stores historical travel data as dense vector embeddings, including past trip records, destination profiles, vendor performance history, and pricing distributions. We
 chose historical data rather than live inventory because live inventory would require real-time vendor API integrations with latency and availability concerns that would undermine the sub-8-second target.
 
@@ -56,7 +51,6 @@ For vague or incomplete requests, we fill missing itinerary fields from the retr
 and fallback material, so no second retrieval call is needed. That keeps latency within target while preserving quality.
 
 Question 6 — Data Sources and Historical Pipeline
-Answer:
 The historical data feeding OpenSearch comes from a separate pipeline orchestrated by Amazon MWAA with Airflow, using AWS Glue for ETL and enrichment jobs landing in S3. The
 pipeline processes historical trip records, vendor performance data, and destination metadata, transforming raw records into embedding-ready documents and indexing them into OpenSearch on a scheduled cadence.
 
@@ -64,7 +58,6 @@ The storage layer beneath the application has three components serving different
 data when relational queries are needed. ElastiCache with Valkey provides sub-millisecond cache hits for frequently accessed records, such as popular destination profiles.
 
 Question 7 — Security and Infrastructure
-Answer:
 The entire architecture runs within JPMorgan Chase’s VPC with PrivateLink endpoints, so no traffic to Bedrock, OpenSearch, or AWS services traverses the public internet. This is a
 non-PCI, HCD Non-PCI environment, which defines the compliance boundary and data handling requirements.
 
@@ -72,7 +65,6 @@ Customer-facing data uses tokenized identifiers, so raw account numbers and PII 
 API credentials and connection strings, KMS encryption applies at rest across S3 and DynamoDB, and IAM roles follow least privilege so the ECS task role has only the permissions it needs.
 
 Question 8 — Collaboration and Delivery
-Answer:
 This was a three-engineer team delivering the core GenAI pipeline over three to four months, from architecture design through UAT. I owned the end-to-end GenAI pipeline, including prompt
 engineering, embeddings pipeline design, DSL Builder and OpenSearch retrieval, and response preparation. The other engineers owned the application service layer and the historical data pipeline feeding OpenSearch.
 
@@ -80,24 +72,20 @@ The cross-functional stakeholders included the Chase travel product team, the se
 defined before we wrote the LLM integration code. This was essential because the solution needed to be both fast and enterprise-safe.
 
 Question 9 — Resume Bullet — Final Version
-Answer:
 Built end-to-end GenAI inference pipeline for Chase Travel Agent ? a RAG-based LLM chatbot for travel advisors ? using Amazon Bedrock (Claude Sonnet 4), Titan Embeddings v2, and Amazon
 OpenSearch Service, with parallel intent classification, vector retrieval, and structured itinerary generation achieving sub-8-second end-to-end latency.
 
 Interview Question 1 — Why did you use two parallel LLM calls instead of one?
-Answer:
 Two separate calls outperform one combined call on three dimensions. First, accuracy: a prompt focused on a single task produces more reliable
 structured output than a combined prompt trying to do two things at once. Second, resilience: if filter extraction needs a retry, it does not invalidate the activity extraction result. Third, latency: running them in parallel means the
 combined wait time is the slower of the two calls, not the sum of both.
 
 Interview Question 2 — How did you handle vague or incomplete requests?
-Answer:
 We handled missing itinerary fields through the RAG fetch itself rather than a separate fallback call. The initial OpenSearch query was designed to be
 broad enough to retrieve context covering both the primary recommendation and potential fill material. If the advisor said "plan a Europe trip" without specifying a city, the retrieved historical context gave Claude enough grounding to
 populate reasonable defaults without a second retrieval round trip.
 
 Interview Question 3 — How did you ensure the LLM did not hallucinate vendor details or pricing?
-Answer:
 Hallucination was controlled at the retrieval layer, not the prompt layer. By grounding every response in retrieved historical
 records from OpenSearch, we gave Claude factual context to reference instead of asking it to generate details from general knowledge. The system prompt explicitly told the model to base vendor and pricing claims on retrieved context,
 not prior knowledge. The DSL Builder?s hard structured filters further constrained the retrieval so the context was always relevant and aligned with the specific request.
