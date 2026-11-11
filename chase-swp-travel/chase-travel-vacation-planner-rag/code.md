@@ -736,16 +736,10 @@ def notify_on_completion(session_id, destination, duration_days):
 
 ## Summary — What Each Snippet Covers
 
-| Snippet | File | What It Demonstrates |
-|---|---|---|
-| 1 | `request_handler.py` | ECS entry point, DynamoDB session load, Comprehend PII redaction |
-| 2 | `intent_classification.py` | Parallel Claude Sonnet 4 calls, activity extraction, filter extraction |
-| 3 | `embeddings.py` | Parallel Titan Embeddings v2, dual vector generation |
-| 4 | `dsl_builder.py` | Hybrid OpenSearch DSL, hard filter clauses, kNN vector query |
-| 5 | `opensearch_retrieval.py` | AWS4Auth, VPC endpoint, vector search execution |
-| 6 | `response_preparation.py` | Itinerary generation, rubric-based system prompt, context injection |
-| 7 | `session_state.py` | DynamoDB read/write, chat history, TTL session expiry |
-| 8 | `sns_alerting.py` | Failure alerts, completion notifications, SLA monitoring |
+| Snippet | File | What It Demonstrates | |---|---|---| | 1 | `request_handler.py` | ECS entry point, DynamoDB session load, Comprehend PII redaction | | 2 | `intent_classification.py` | Parallel Claude Sonnet 4 calls, activity
+extraction, filter extraction | | 3 | `embeddings.py` | Parallel Titan Embeddings v2, dual vector generation | | 4 | `dsl_builder.py` | Hybrid OpenSearch DSL, hard filter clauses, kNN vector query | | 5 | `opensearch_retrieval.py` |
+AWS4Auth, VPC endpoint, vector search execution | | 6 | `response_preparation.py` | Itinerary generation, rubric-based system prompt, context injection | | 7 | `session_state.py` | DynamoDB read/write, chat history, TTL session expiry
+| | 8 | `sns_alerting.py` | Failure alerts, completion notifications, SLA monitoring |
 
 ---
 
