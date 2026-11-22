@@ -1,0 +1,401 @@
+CHASE TRAVEL VACATION PLANNER RAG - SYSTEM DESIGN
+
+Status: Production architecture plus proposed control framework
+Scope: Internal travel advisors and eligible Chase Travel customers represented by advisor workflows
+Goal: Convert an advisor's natural-language travel request into a grounded, structured itinerary draft within the sub-8-second target.
+
+IMPORTANT: This document separates implemented behavior from proposed controls and from metrics that are baseline/target values rather than measured production results.
+
+1. BUSINESS CONTEXT AND SUCCESS
+
+Problem
+Before the Chase Travel Agent, advisors manually searched historical travel records, vendor information, destinations, accommodations, activities, and price ranges. The manual baseline was 20-30 minutes for the initial itinerary draft in the existing narrative. The cost of delay included low advisor throughput, inconsistent recommendations, repeated research after request changes, and weak customer response times.
+
+Users and scope
+Primary users are Chase travel advisors. The system accepts natural-language trip requests, extracts intent and constraints, retrieves governed historical travel context, and returns a structured itinerary draft for advisor review. It does not claim to provide a live booking guarantee, real-time inventory, or a final customer-facing booking confirmation.
+
+Success dimensions
+- Quality: grounded, relevant, complete, constraint-adherent responses.
+- Quality evidence: golden-set scores, retrieval metrics, groundedness, answer relevance, citation accuracy, and reviewer agreement.
+- Speed: end-to-end latency below 8 seconds.
+- Productivity: reduction in time from request intake to a usable itinerary draft.
+- Reliability: graceful retries, low error and timeout rates, and safe route-to-human behavior.
+- Auditability: versioned prompts, model and index versions, source references, and human decisions.
+
+Baseline and impact measurement
+Existing documents contain a manual baseline of 20-30 minutes and a sub-8-second target. These are not enough to claim realized impact.
+
+For each completed request, measure:
+- Baseline minutes: advisor time to produce a usable draft manually, measured from comparable historical calls.
+- Assisted minutes: end-to-end tool time plus advisor edit/sign-off time.
+- Minutes saved per request = baseline minutes - assisted minutes.
+- Hours saved per period = (minutes saved per request * completed requests) / 60.
+- Rework reduction = 1 - (assisted edits or corrections / baseline edits or corrections).
+- Error reduction = 1 - (assisted defect rate / baseline defect rate).
+- Adoption = accepted drafts / eligible requests.
+- Edit burden = required edits divided by total accepted drafts.
+- Customer and advisor sample size must be reported with every measured result.
+
+No realized savings number should be promoted until the baseline and post-change samples are collected using the same request classes and measurement method.
+
+2. END-TO-END ARCHITECTURE
+
+The request flow is:
+1. Chase advisor submits a natural-language request to the application through API Gateway/Kong.
+2. ECS performs session lookup and PII handling.
+3. Amazon Comprehend detects/redacts PII from input and output without placing raw PII in model context.
+4. Two Claude Sonnet calls on Amazon Bedrock execute in parallel: activity/query extraction and structured-filter extraction.
+5. Titan Embeddings v2 creates vectors for the activity and detailed query.
+6. The DSL Builder combines dense retrieval, keyword/BM25 retrieval, metadata filters, and reranking.
+7. Amazon OpenSearch returns a small set of structured historical travel records or semantically meaningful record segments with source metadata.
+8. Claude generates a structured itinerary using only the retrieved and approved context.
+9. The response service validates structure, constraints, citations, and low-confidence paths before return.
+10. DynamoDB stores the bounded chat history and session state; Aurora stores structured data and Valkey caches frequently used records.
+
+Historical ingestion is separate from inference. MWAA/Airflow schedules Glue/S3 processing, document normalization, chunk creation, embeddings, and OpenSearch indexing.
+
+Security boundaries
+The solution remains in the Chase VPC with PrivateLink. IAM is least privilege, KMS encrypts stored data, Secrets Manager stores credentials, and tokenized identifiers replace account identifiers where applicable. PII redaction and access controls are release gates, not optional features.
+
+3. GOVERNED DATA AND CHUNKING
+
+Canonical source classes
+- Historical itinerary records
+- Destination profiles
+- Accommodation/vendor data
+- Activity descriptions
+- Pricing ranges
+- Accessibility notes
+- Travel policy, restrictions, and escalation guidance
+- Model-generated summaries only if separately identified and never used as source of truth
+
+Document identity
+Every indexed item has a stable source ID, document or record ID, optional segment ID, source owner, source class, origin date, effective date, expiration date, refresh timestamp, record version, and sensitivity classification.
+
+Structure-aware chunking
+Chunking follows semantic and document structure rather than fixed character counts alone.
+
+Examples:
+- Destination overview: city, country, seasonality, transport, and policy context.
+- Hotel/accommodation record: property identity, location, room class, accessible features, historical price range, and source dates.
+- Activity record: activity, location, duration, setting, season, age constraints, accessibility, vendor, and source dates.
+- Itinerary segment: destination, days, sequence, activities, and aggregate estimate.
+- Day-level itinerary: retain all facts needed for a self-contained day while linking to parent itinerary and source records.
+- Policy section: preserve the complete rule and exceptions rather than splitting a sentence across chunks.
+
+Relationship decision: parent-child chunking is not required for the current production design
+- Project evidence is a structured historical-record index, not a long document corpus: OpenSearch stores fields such as destination, activity, vendor, fare, duration, setting, accessibility, and day_plan.
+- The response needs the same bounded record-level facts used for filtering and embedding, so splitting every itinerary into separate child vectors and separately retrieving parent documents would add joins and latency without a demonstrated quality gain.
+- `day_plan` is a nested, structure-aware representation of the itinerary, but it is not an independent parent-child retrieval relationship. It is returned only as part of the approved source record.
+- Use a structure-aware unit such as one complete historical trip record or one semantically complete itinerary segment only when the source is too large for the embedding/prompt budget.
+- Do not introduce parent_id, child_id, parent expansion, or overlap solely as architecture decoration. Add it later only if evaluation shows truncation, loss of context, or poor retrieval on long-form source documents.
+- Tables and lists remain serialized with stable field names; units, currency, dates, and location names are not inferred by the LLM.
+
+Quality gates before indexing
+- Required metadata present
+- Source owner and effective date present
+- Duplicate/near-duplicate detection completed
+- Currency and units normalized
+- Unsupported or expired records excluded
+- Embedding model and index schema recorded
+- Source text retained with the chunk for attribution
+
+Incremental refresh
+New and changed source records generate new chunk and vector versions. Old records remain until a release cutover and are never silently overwritten. Deleted or expired records are removed from active search without destroying audit history.
+
+Near-zero-availability-indexing strategy
+The ingestion and query paths are separate. Agents continue to query the active alias while a new versioned OpenSearch index is built and populated:
+- Each build uses an immutable versioned index name, such as `travel-records-vNN`.
+- Glue/Airflow performs validated enrichment and bulk embedding into the new index; it never replaces active documents one record at a time.
+- A build is checked for document count, mandatory metadata, vector dimensions, duplicate IDs, source freshness, smoke queries, recall@K on a representative set, and hard-filter accuracy.
+- Once validation passes, an atomic alias update points the stable `travel-active` alias to the new index.
+- The application always queries `travel-active`, not a physical index name.
+- The previous index remains read-only for rollback. A failed validation or guardrail breach keeps the alias on the old index.
+- Deleted or expired source records are removed by cutover rather than silently disappearing during query-time refresh.
+
+This is the same pattern for embedding-model or mapping changes: build, validate, shadow, atomic alias switch, monitor, then retire the old index.
+
+4. EMBEDDINGS AND HYBRID RETRIEVAL
+
+Embedding model
+Titan Embeddings v2 is used for semantic vectors. The model ID, dimensions, normalization method, embedding configuration, and index mapping are versioned. The same model and configuration must be used by ingestion and query time.
+
+Separate retrieval representations
+- Activity name and detailed query are embedded separately for the current design.
+- Filters are extracted separately and become hard or soft constraints according to a reviewed schema.
+- IDs or canonical names are used for structured fields instead of free-text comparisons where possible.
+
+Hybrid search
+The DSL Builder constructs:
+- dense vector similarity over activity/query embeddings;
+- keyword/BM25 match over names, destinations, activities, vendors, and policy terms;
+- hard filters for destination, country, duration, budget, accessibility, and freshness;
+- soft boosts for season, setting, and destination relevance;
+- minimum-score thresholds and explicit result limits.
+
+BM25 plus vector fusion is preferred over vector-only retrieval because exact vendor, destination, and policy terms can carry more weight than semantic similarity.
+
+Reranking
+Candidate results from OpenSearch are reranked using a cross-encoder or Bedrock-reranking service if available. Reranking:
+- uses the original user query and the small candidate set;
+- receives source metadata and effective dates;
+- removes stale, conflicting, or duplicate candidates;
+- returns ranked source-record or segment IDs and scores;
+- sends at most the defined context budget to generation.
+
+Measured fallback behavior
+If reranking is unavailable, use deterministic vector/BM25 fusion. If retrieval confidence is below threshold, trigger clarification or human review rather than inventing an answer.
+
+Retrieval confidence is based on test-calibrated signals such as reranker score, score margin, constraint match rate, source freshness, and number of independent supporting sources. It is not a single cosine-similarity value.
+
+When retrieved documents are not relevant
+A retrieval failure is diagnosed from a labeled golden set and not handled by silently increasing `top_k`.
+1. Log the request, extracted filters, embedding/index version, candidate IDs, scores, and matched versus missing constraints.
+2. Classify the failure: query intent mismatch, bad filter extraction, lexical miss, embedding weakness, stale/duplicate source, insufficient metadata, or reranker mismatch.
+3. Add hard/soft fixes by failure type: corrected canonical filter IDs for structured mismatches; BM25 terms and synonym analysis for lexical misses; better record text normalization or domain examples for embedding misses; freshness/duplicate rules for stale or redundant sources; and reranking for ranking rather than recall failures.
+4. Compare candidate recall and precision before and after the change on the fixed golden set and on hard-filtered edge cases.
+5. Promote only if context precision, recall, constraint adherence, and answer relevance improve without latency or groundedness regression.
+
+Example decision process: if vector retrieval recalled Rome records but ranked Paris records above them, the first diagnosis is filter/ranking quality, so a destination filter and reranker should be tested before changing embeddings. If relevant records never appeared in the candidate set, add lexical retrieval or improve source text/normalization rather than relying on reranking. Changes are versioned and require offline replay plus shadow testing.
+
+OpenSearch versus alternative vector databases
+OpenSearch was selected for enterprise fit, not because it is universally the best vector database:
+- It supports dense kNN retrieval, keyword/BM25 search, structured filters, freshness, and ranking in one index/query path.
+- This avoids a separate vector database for semantic search and search/index system for exact terms and metadata, reducing operational complexity.
+- AWS IAM, VPC endpoints/PrivateLink, KMS, CloudWatch, and existing Chase/AWS operational controls align with the deployment boundary.
+- It is a better fit for the structured, hybrid, audit-heavy historical-record use case than a pure vector-only prototype.
+
+Pinecone was considered as a managed vector-first alternative. It can provide a simple managed similarity-search layer, but it would introduce an additional vendor/network boundary and would not by itself replace BM25 and structured metadata search in this design. Qdrant, Milvus, and Weaviate offer similar vector capabilities and would be valid choices where managed operations and hybrid-search integration differ. The local decision is therefore governed by Chase network/compliance requirements, AWS integration, existing OpenSearch operations, and unified hybrid retrieval. It should be re-evaluated if pure vector scale, recall, or managed-service cost demonstrates a material advantage.
+
+Embedding strategy rationale
+The embedding strategy is record- and query-part aware, not a single opaque document embedding:
+- Activity_name captures the request's type of travel action and is embedded separately.
+- detailed_query captures destination, traveler, preferences, and semantic detail and is embedded separately.
+- Historical record text represents the normalized combination of destination, activity description, hotel/vendor context, accessibility, and day-plan context that a reader needs.
+- Metadata such as city, country, duration, fare, setting, and accessibility is stored in the index and used as filters or boosts, not duplicated as the only meaning of the vector.
+- Titan Embeddings v2 is used because it is available through Amazon Bedrock and can be governed by the same VPC/IAM/KMS/control model while keeping embedding and generation in the AWS boundary.
+- Ingestion and query-time Titan settings must match exactly: model ID, dimension, normalization, and text serialization.
+- The design is evaluated with frozen golden queries and compared with text normalization, BM25/hybrid weights, and reranking before changing the embedding model or combining the vectors differently.
+
+If destination, vendor, and activity data are stored as separate records, they may be embedded independently and returned together. If they are complete itinerary records, embed a coherent semantic representation of the record and retain source IDs and structured fields. The project should not embed raw PII or account identifiers.
+
+5. GENERATION, CITATIONS, AND SAFETY
+
+Generation contract
+The prompt receives:
+- redacted advisor request
+- extracted filters
+- bounded relevant structured historical records or record segments
+- source IDs and effective dates
+- itinerary response rubric
+- hard no-invention instruction
+
+The response is a structured object with destination, duration, traveler context, day-by-day activities, hotel/vendor categories, estimated cost fields, constraints, assumptions, and source references.
+
+Citation requirement
+Claims that depend on source facts must be linked to a source ID and relevant section. Vendor, price, accessibility, opening, policy, and restriction claims require citation. A UI reference must expose document name or source URI, source section, and effective date without leaking internal sensitive records.
+
+A source reference is valid only if:
+- it belongs to the governed index;
+- it is not expired;
+- the cited excerpt semantically supports the claim;
+- the cited source and claim both passed the source-sensitivity check.
+
+Low-confidence and unsupported behavior
+The system should refuse or route to a human advisor when:
+- no candidate passes the retrieval threshold;
+- only stale or conflicting sources remain;
+- the request requires live inventory or real-time availability;
+- a hard constraint cannot be matched;
+- retrieved context conflicts on price, policy, or vendor facts;
+- the citation validator cannot associate a source with the claim.
+
+The user-facing response should explain the gap, list the missing constraint or unavailable source, and offer clarification or advisor escalation. It must not present a model guess as historical fact.
+
+Historical decision review
+LLM recommendations are compared against prior approved decisions for analogous requests. Human-approved decisions are the audit baseline, but they are not treated as universally correct until revalidated for source freshness and policy changes.
+
+6. TAXONOMY AND DRIFT GOVERNANCE
+
+Taxonomies
+Maintain versioned taxonomies for destination, activity, accommodation category, traveler need, season, setting, and policy type. Each mapping has an owner, effective date, source, rationale, and decision record.
+
+Ownership
+- Travel product owns business taxonomy and request categories.
+- Data engineering owns pipeline mappings and source metadata.
+- Policy/compliance owns restricted categories and escalation rules.
+- ML/RAG engineering owns similarity thresholds and reclassification monitoring.
+
+Review triggers
+- scheduled quarterly review;
+- a rise in unmapped or low-confidence requests;
+- a large reclassification change after model or taxonomy updates;
+- source/provider additions or removals;
+- seasonal or policy changes;
+- repeated reviewer disagreement.
+
+Drift metrics
+- unmapped-request rate: requests not assigned to a supported taxonomy category;
+- reclassification rate: percentage of requests whose category changes under a new taxonomy/model version;
+- low-confidence category rate;
+- taxonomy mismatch rate: disagreement between model and reviewer classification;
+- intake-demand share by category;
+- source freshness and stale-record rate;
+- drift in embeddings or reranker scores by category.
+
+No taxonomy update is published directly to production. A decision record records changed concepts, rationale, evidence, backward compatibility, rollback behavior, and approval.
+
+7. CONSISTENT RUBRIC SCORING AND HUMAN SIGN-OFF
+
+For travel request quality, an LLM may draft a structured rubric score using evidence but cannot be the sole final decision maker.
+
+Example weighted rubric
+- Destination and activity relevance: 20%
+- Hard constraint fit: 20%
+- Groundedness and citation support: 20%
+- Customer/trip suitability: 15%
+- Budget and cost confidence: 10%
+- Safety/privacy: 10%
+- Operational feasibility: 5%
+
+Weights and thresholds are versioned. A single critical-safety or citation failure may override the weighted sum.
+
+Scoring process
+1. Extract structured facts and source evidence.
+2. LLM drafts criterion scores and rationale.
+3. A deterministic constraint validator independently checks destination, duration, budget, and other hard facts.
+4. A qualified human reviews the draft and sign-off decision.
+5. Past assessments are used for calibration and edge-case review.
+6. Disagreements and overrides are recorded and adjudicated.
+
+Calibration
+- Maintain stratified historic cases with approved labels.
+- Repeat calibration periodically and after rubric or model changes.
+- Use dual review for sensitive or high-impact decisions.
+- Report agreement and disagreement by criterion.
+- Investigate systematic reviewer bias and source ambiguity.
+
+Audit trail
+Store request hash, prompt and policy versions, model and embedding/index versions, retrieval IDs/scores, reranker scores, source versions, extracted filters, generated evidence, rubric version, human sign-off identity or role, overrides, timestamps, and outcome. Secrets and unnecessary PII are not copied into the audit record.
+
+8. EVALUATION AND TESTING
+
+Golden set
+Create and version a representative golden set containing:
+- normal requests across destinations and activity types;
+- vague and incomplete requests;
+- multi-turn context changes;
+- budget, duration, accessibility, and traveler constraints;
+- policy-sensitive requests;
+- stale or conflicting source cases;
+- unsupported live-inventory questions;
+- PII and prompt-injection cases;
+- ambiguity and low-retrieval-confidence cases.
+
+Each record has a request, expected constraints, relevant source IDs, review rubric, and approved result or known expected behavior.
+
+Retrieval metrics
+- Recall@K: relevant source exists in top K.
+- Precision@K: relevant sources in top K.
+- MRR: rank of first relevant source.
+- nDCG: ranking quality across relevant sources.
+- Filter accuracy: structured hard constraints match retrieval filters.
+- Retrieval coverage: enough relevant evidence was found.
+- Context precision: retrieved context is relevant.
+- Context recall: all required evidence was retrieved.
+
+Generation metrics
+- Groundedness/faithfulness: claims are supported by cited context.
+- Answer relevance: response directly satisfies the request.
+- Completeness: required itinerary fields are present.
+- Constraint adherence: hard requirements are respected.
+- Citation accuracy: source references support each cited claim.
+- Hallucination rate: unsupported factual claims per response.
+- Refusal correctness: low-confidence requests route safely instead of guessing.
+
+Human evaluation
+Reviewers score usefulness, clarity, personalization, edit burden, factual support, and whether they would use the draft. The rubric and reviewer instructions are versioned. Each item should receive dual review where feasible, plus adjudication on disagreement.
+
+Reviewer agreement
+Report Cohen's kappa for two reviewers or Fleiss/Krippendorff alpha for multiple reviewers on categorical or ordinal labels. Add exact agreement and a confidence interval. Agreement is monitored by criterion, request segment, and reviewer. Low agreement triggers rubric clarifying, reviewer retraining, or adjudication.
+
+Release gates
+No prompt, model, index, reranker, or taxonomy change proceeds to production if it breaches:
+- groundedness threshold;
+- answer-relevance threshold;
+- hard constraint and safety thresholds;
+- citation accuracy threshold;
+- hallucination or PII thresholds;
+- sub-8-second latency target;
+- cost guardrail;
+- reviewer agreement threshold.
+
+Testing cadence
+- unit tests for extraction and filter validation;
+- offline golden-set tests for every prompt/index/model change;
+- shadow/AB testing with stable session assignment when the change is safe;
+- historical decision replay for recommendation changes;
+- periodic adversarial, PII, and source-freshness testing.
+
+Guardrail rollback
+A production experiment is stopped if safety, PII, latency, groundedness, or hard-constraint guardrails are breached. Rollback restores the last known prompt, model, index alias, and reranker configuration.
+
+9. PERFORMANCE AND RELIABILITY
+
+Latency stages
+Measure P50, P95, and P99 for:
+- redaction;
+- activity extraction;
+- filter extraction;
+- embeddings;
+- DSL construction;
+- OpenSearch retrieval;
+- reranking;
+- response generation;
+- validation and formatting;
+- end-to-end response.
+
+Target
+End-to-end target remains under 8 seconds.
+
+Resilience
+- independent retries and timeouts for intent calls;
+- bounded context and candidate limits;
+- cached destination/profile records where freshness permits;
+- degraded or cached retrieval behavior must be explicit and safe;
+- no fallback to generic model knowledge for governed factual claims;
+- circuit breakers for Bedrock, OpenSearch, DynamoDB, and downstream data stores.
+
+10. OBSERVABILITY AND OPERATIONS
+
+Dashboards
+Track latency, throughput, error/timeout rate, retry rate, retrieval scores, unmapped and low-confidence rates, refusal rate, citations, groundedness proxy, constraint violations, edit/acceptance rate, and cost per itinerary.
+
+Alerts
+Page on latency SLA breach, error surge, PII/control failure, index freshness breach, source ingestion failure, hallucination/constraint guardrail breach, and abrupt drift in unmapped or reclassification rates.
+
+Owners
+- Application/reliability owner: ECS, API Gateway/Kong, latency and availability.
+- RAG owner: extraction, embeddings, retrieval, reranking, and grounding.
+- Data owner: source freshness, taxonomy, ingestion, and source quality.
+- Policy/security owner: PII, access control, escalation, and approved-source policy.
+
+Operations
+All prompt, model, index, embedding, reranker, taxonomy, and rubric changes use versioned configuration and rollback. Index deployments use aliases and validation. Data retention follows Chase policy. Every production incident has a source/retrieval trace that can be reproduced from the audit record.
+
+11. INTERVIEW WALKTHROUGH
+
+RAG walkthrough
+Explain structure-aware chunking of complete records or meaningful itinerary segments, metadata-rich Titan embeddings, hybrid dense/BM25 retrieval with hard filters, reranking, grounded generation, required citations, and refusal/routing on low confidence. State that parent-child retrieval is not required for the current structured historical-record index unless evaluation identifies a long-document context-loss problem. Evaluations cover retrieval, generation, safety, reviewer agreement, latency, and business impact.
+
+Taxonomy drift walkthrough
+Explain named category owners, quarterly and trigger-based reviews, versioned mappings and decision records, and monitoring unmapped-request rate, reclassification rate, demand mix, and reviewer mismatch.
+
+Rubric scoring walkthrough
+Explain weighted criteria, separate deterministic constraint checks, an LLM evidence/score draft, human sign-off, calibration on past assessments, dual review, and an immutable audit trail.
+
+Wrong recommendation walkthrough
+Explain governed sources only, source freshness/effective dates, citation required for factual claims, low-confidence refusal or route-to-human, independent constraint validation, historical-decision replay, and release guardrails.
+
+Impact walkthrough
+Use the existing 20-30 minute manual baseline and sub-8-second target to frame the problem. Do not report realized savings until assisted and manual samples are collected. State the formula for hours saved, user/request volume, edit/rework reduction, and error reduction, and identify the target population and measurement period.

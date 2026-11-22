@@ -24,6 +24,8 @@ itinerary section. Each chunk is stored with its associated metadata. This allow
 The exact chunk boundaries depend on the source data. The important principle is to split by travel meaning rather than cutting text at arbitrary positions. For example, a hotel recommendation and its price range should remain
 together, and an activity description should remain associated with its location, duration, and vendor.
 
+Parent-child is not needed in the current design. The existing OpenSearch index is record-oriented: each historical trip or itinerary record already contains structured fields such as destination, activity, vendor, fare, duration, accessibility, and day plan. The index therefore has no evidence of a large document corpus that requires separate child embeddings and parent expansion. A complete structured record or a semantically complete itinerary segment is the appropriate retrieval unit. The nested day_plan field is part of the record, not a separate parent-child relationship. Parent-child chunking should be introduced only if future source documents become long-form and offline evaluation demonstrates context loss.
+
 3. EMBEDDING THE CHUNKS
 
 Each chunk is converted into a numerical vector using Amazon Bedrock Titan Embeddings v2. The vector represents the semantic meaning of the chunk. A Rome city-exploration itinerary and a Rome sightseeing activity can therefore be
