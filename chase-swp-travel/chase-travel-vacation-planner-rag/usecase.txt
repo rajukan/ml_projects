@@ -87,6 +87,10 @@ Retrieval coverage: Measures how often the system finds enough relevant historic
 
 2. GENERATION AND GROUNDING METRICS
 
+Context precision: Measures whether each supplied retrieved record or context unit is relevant.
+
+Context recall: Measures whether all evidence needed for the correct itinerary reached the generation prompt.
+
 Faithfulness or groundedness: Measures whether claims in the generated itinerary are supported by the retrieved historical context.
 
 Context precision: Measures whether the retrieved context is relevant rather than containing unnecessary or distracting records.
@@ -145,6 +149,14 @@ Prompt changes should be evaluated as controlled experiments rather than being j
 
 Use the same representative evaluation dataset for both versions. The dataset should contain realistic travel requests covering common destinations, vague requests, missing fields, budget constraints, accessibility requirements,
 follow-up turns, and adversarial or privacy-sensitive inputs. Each test case should have expected filters, relevant historical records, and human-reviewed quality criteria.
+
+Ground truth preparation
+The golden set is prepared from redacted, stratified historical request samples and governed source snapshots, not from model-generated answers. Domain reviewers first verify the expected filters and label relevant source or itinerary record IDs as essential, relevant, or not relevant. A second reviewer independently labels difficult/high-risk cases and an adjudicator resolves disagreements. The golden record also identifies whether the correct behavior is an itinerary, clarification, or human-route decision. It includes the source snapshot used for the label so later source changes do not silently rewrite ground truth.
+
+The dataset is split by request/source lineage into frozen development, test, and blind-test partitions. Development data may tune prompts and retrieval; test data is not used for tuning; blind data is reserved for periodic independent validation. Golden-set files and manifests carry immutable IDs, schema versions, checksums, reviewer status, timestamps, and category/risk labels. Production logs become new benchmark examples only after redaction and human review, not automatically.
+
+Golden-set evaluation
+The same frozen golden set is run whenever prompts, embeddings, mappings, BM25/hybrid weights, reranking, indexes, or release candidates change. Recall@K and ranking metrics are computed against the labeled relevant source IDs. Generation metrics are computed against the approved answer/behavior and source snapshot. Changes must improve or preserve development quality and pass final test/blind guardrails before promotion.
 
 Start with offline evaluation. Run both prompt versions against the same fixed requests and compare retrieval quality, groundedness, constraint adherence, completeness, hallucination rate, token usage, and latency. Keep the model,
 retrieval index, filters, and other variables fixed so that the prompt is the primary difference.

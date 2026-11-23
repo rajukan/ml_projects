@@ -52,7 +52,36 @@ The request flow is:
 9. The response service validates structure, constraints, citations, and low-confidence paths before return.
 10. DynamoDB stores the bounded chat history and session state; Aurora stores structured data and Valkey caches frequently used records.
 
-Historical ingestion is separate from inference. MWAA/Airflow schedules Glue/S3 processing, document normalization, chunk creation, embeddings, and OpenSearch indexing.
+Historical ingestion is separate from inference. MWAA/Airflow schedules Glue/S3 processing, document normalization, chunk/record segmentation, embeddings, and OpenSearch indexing.
+
+Ingestion phases
+1. Source acquisition: land approved historical travel, destination, activity, vendor, price, and policy files or records in an immutable S3 landing zone.
+2. Extraction and profiling: infer schemas, source versions, record counts, null rates, encoding, and duplicate or conflicting source keys.
+3. Validation: reject records that fail required-field, source-owner, effective-date, currency, unit, destination, or sensitivity checks.
+4. Cleaning and canonicalization: normalize city/country, traveler fields, currency, duration, activity setting, accessibility flags, source timestamps, and vendor identifiers.
+5. Enrichment: join source records to governed destination, taxonomy, vendor, and policy metadata; add source, owner, origin/effective/expiration, and sensitivity fields.
+6. Segmentation/chunking: keep complete structured records as one retrieval unit. Split only semantically complete itinerary/destination/vendor segments when a source is too large or a record mixes unrelated facts. Preserve units and table/list structure.
+7. Deduplication: remove exact and near duplicates using stable source keys and semantic similarity; retain the winner and audit the discarded duplicate IDs.
+8. Embedding: serialize approved retrieval text deterministically, embed with the pinned Titan model/configuration, and validate 1024-dimensional normalized vectors.
+9. OpenSearch staging: bulk-write complete source data, metadata, dense vectors, and BM25 text into an immutable versioned index.
+10. Validation and promotion: run count, metadata, vector, source-freshness, smoke-search, recall/precision, and hard-filter checks; atomically switch the active alias only after release gates pass.
+11. Retirement: keep the prior index for rollback, monitor it, and delete it only after retention and rollback windows expire.
+
+Chunking and segmentation strategy
+- Default unit: one complete historical trip or itinerary record.
+- Alternate unit: one semantically complete itinerary segment, destination profile, activity, accommodation/vendor record, or policy section.
+- Semantic boundary rule: do not split a vendor recommendation, price range, activity/location/duration, or policy rule and its exception.
+- Fixed-size token overlap is not used by default because the source is structured. If long-form text is added later, use structure-aware boundaries and measure overlap noise before adopting parent-child relationships.
+- A segment stores a stable source/record/segment ID and returns the same structured fields that generation and citations require.
+
+OpenSearch index strategy
+- Use separate versioned indices for each deployed embedding model, mapping, or material schema change.
+- Maintain a stable active alias, for example `travel-active`, and keep immutable physical index names.
+- Store both BM25-searchable text and dense kNN vectors in each document, together with keyword-ready filter fields and normalized range fields.
+- Map IDs and canonical taxonomy values as keyword fields; map duration/fare/date fields as numeric/date fields; reject mappings that cast values instead of canonicalizing them first.
+- Bulk-load in batches with retries and idempotent source keys. Do not update a live index document-by-document while an alias cutover is pending.
+- Initial index creation includes appropriate shards and replicas for the measured corpus and availability SLO. Refresh and replica settings are tuned at load time and must not weaken the sub-8-second query SLO.
+- Maintain an audit manifest containing source batch IDs, document counts, embedding model/configuration, mapping version, checksums, validation results, and alias switch timestamp.
 
 Security boundaries
 The solution remains in the Chase VPC with PrivateLink. IAM is least privilege, KMS encrypts stored data, Secrets Manager stores credentials, and tokenized identifiers replace account identifiers where applicable. PII redaction and access controls are release gates, not optional features.
@@ -72,6 +101,72 @@ Canonical source classes
 Document identity
 Every indexed item has a stable source ID, document or record ID, optional segment ID, source owner, source class, origin date, effective date, expiration date, refresh timestamp, record version, and sensitivity classification.
 
+Example indexed itinerary document
+The primary retrieval unit is one historical itinerary or meaningful itinerary segment. Hotels, activities, and vendors are nested facts within the itinerary; they are not separate parent or child documents.
+
+{
+  "record_id": "trip_ROME_2024_001",
+  "source_id": "historical-trips",
+  "source_type": "historical_itinerary",
+  "source_owner": "chase-travel-data",
+
+  "destination": "Rome",
+  "country": "Italy",
+  "duration_days": 5,
+  "travelers": "couple",
+  "activity_name": "Rome cultural sightseeing",
+  "activity_setting": "mixed",
+  "weather": "warm",
+  "accessibility_friendly": true,
+
+  "bm25_text": "Rome Italy five-day couple cultural sightseeing Colosseum historic district comfortable hotel accessibility",
+  "itinerary_vector": [0.012, -0.043],
+
+  "hotels": [
+    {
+      "vendor_name": "Example Hotel",
+      "vendor_category": "hotel",
+      "room_category": "comfort",
+      "accessible": true,
+      "historical_usd_fare": 1800
+    }
+  ],
+
+  "activities": [
+    {
+      "day": 1,
+      "time_of_day": "morning",
+      "activity": "Historic Rome walking tour",
+      "vendor_name": "Example Local Tour",
+      "vendor_category": "guided-tour",
+      "estimated_usd": 240
+    }
+  ],
+
+  "day_plan": [
+    {
+      "day": 1,
+      "theme": "Ancient Rome",
+      "activities": ["Colosseum", "Roman Forum"]
+    }
+  ],
+
+  "price": {
+    "currency": "USD",
+    "historical_ceiling": 3000,
+    "historical_total": 2750
+  },
+
+  "effective_date": "2024-01-01",
+  "expiration_date": "2025-12-31",
+  "origin_date": "2024-03-15",
+  "refresh_timestamp": "2025-01-10T12:30:00Z",
+  "record_version": "3",
+  "sensitivity": "internal"
+}
+
+The vector field must contain the actual pinned Titan Embeddings v2 dimension (1024), not the abbreviated two-value example above. OpenSearch maps destination, country, activity_name, activity_setting, accessibility_friendly, and vendor categories as filterable keyword fields; duration and fares as range fields; bm25_text as lexical text; and itinerary_vector as the dense kNN vector. Citation/audit fields include record_id, source_id, effective_date, expiration_date, and record_version.
+
 Structure-aware chunking
 Chunking follows semantic and document structure rather than fixed character counts alone.
 
@@ -80,7 +175,7 @@ Examples:
 - Hotel/accommodation record: property identity, location, room class, accessible features, historical price range, and source dates.
 - Activity record: activity, location, duration, setting, season, age constraints, accessibility, vendor, and source dates.
 - Itinerary segment: destination, days, sequence, activities, and aggregate estimate.
-- Day-level itinerary: retain all facts needed for a self-contained day while linking to parent itinerary and source records.
+- Day-level itinerary: retain all facts needed for a self-contained day while linking to the complete source/itinerary record and source metadata.
 - Policy section: preserve the complete rule and exceptions rather than splitting a sentence across chunks.
 
 Relationship decision: parent-child chunking is not required for the current production design
@@ -134,6 +229,22 @@ The DSL Builder constructs:
 - minimum-score thresholds and explicit result limits.
 
 BM25 plus vector fusion is preferred over vector-only retrieval because exact vendor, destination, and policy terms can carry more weight than semantic similarity.
+
+Lexical and semantic query components
+A user request can contain both lexical and semantic requirements; these are complementary retrieval signals, not competing interpretations.
+
+- Lexical/BM25 retrieval matches exact or near-exact terms such as `Rome`, `Colosseum`, `accessible hotel`, `vendor name`, or `USD 3000`.
+- Semantic/vector retrieval matches meaning rather than wording. For example, `ancient-city cultural sightseeing` can retrieve a Rome historical itinerary even if those exact words are not present.
+- Structured filters enforce hard constraints such as country, city, duration, fare ceiling, season, activity setting, and accessibility.
+- Hybrid retrieval combines BM25 and dense kNN candidates, then applies the structured filters and optional reranking.
+
+Example: for `Plan a 5-day Rome cultural trip for a couple under $3,000`:
+- Lexical component: exact matches for `Rome`, `Colosseum` or other named attractions, `cultural`, `couple`, and `accessible` if requested.
+- Semantic component: embeddings represent broader concepts such as historical sightseeing, cultural experiences, and partner accommodations.
+- Hard constraints: `country=Italy`, `city=Rome`, `duration_days` near 5, and `usd_fare <= 3000`.
+- Final ranking: prefer records satisfying every hard constraint and semantically/lexically relevant to the full request.
+
+When evaluation finds lexical misses, improve BM25 text, synonyms, exact field names, or filter extraction. When it finds semantic misses, improve record text normalization, embedding strategy, candidate coverage, or reranking. These failures may coexist, so offline metrics and golden-set analysis determine which signal needs correction.
 
 Reranking
 Candidate results from OpenSearch are reranked using a cross-encoder or Bedrock-reranking service if available. Reranking:
@@ -280,7 +391,52 @@ Store request hash, prompt and policy versions, model and embedding/index versio
 
 8. EVALUATION AND TESTING
 
-Golden set
+Golden set and ground-truth preparation
+The golden set is a curated evaluation dataset, separate from the production retrieval index. It does not claim that every historical itinerary is correct; it records human-reviewed expected behavior for a fixed set of travel requests.
+
+Source selection
+- Sample completed and historically approved advisor requests from stratified request categories, destinations, budget bands, durations, accessibility requirements, and vague/intake requests.
+- Include recent, stale, conflicting, unavailable-source, PII, and prompt-injection cases.
+- Exclude live-customer PII and retain only a request token or redacted text.
+- Preserve difficult edge cases separately from the easy/common split so they cannot inflate aggregate metrics.
+- Target coverage of high-volume categories and rare/high-risk categories, with category counts recorded in the dataset manifest.
+
+Annotation process
+1. A travel-domain reviewer writes or verifies the expected extracted filters, including destination, country, duration, fare ceiling, activity setting, accessibility, and missing/ambiguous fields.
+2. The reviewer identifies the relevant governed itinerary/source record IDs and grades them as essential, relevant, or not relevant.
+3. A second reviewer independently labels filters and relevance where feasible. Disagreements are adjudicated by a domain lead or policy owner.
+4. The approved reviewer writes the expected itinerary constraints and whether the answer should be completed, clarified, or routed to a human.
+5. Factual claims, cited source IDs, refusal behavior, and known historical-decision expectations are reviewed against source effective dates.
+
+Golden-record fields
+Each golden record must contain:
+- stable golden ID and dataset version;
+- redacted representative request and conversation context;
+- expected filter object and unresolved fields;
+- relevant source/record IDs and relevance grades;
+- expected constraint-compliant itinerary fields or expected refusal/clarification behavior;
+- human-approved answer rubric labels;
+- request category and risk tier;
+- source snapshot/version used for the label;
+- reviewer IDs or roles, timestamps, and adjudication result.
+
+The source snapshot is important: historical or policy records may change after annotation. A ground-truth label is tied to the source and date used at preparation time, preventing old labels from silently treating newly changed facts as ground truth.
+
+Dataset splits and leakage prevention
+- Split by request and source lineage, not randomly by similar itinerary records, to avoid near-duplicate leakage.
+- Use frozen development, test, and optional blind-test partitions.
+- Do not tune prompts, BM25 weights, embeddings, or reranking against the final test partition.
+- Record all labels and source IDs before the tested system version is run.
+- Store an immutable golden-set manifest with checksums, split assignment, schema version, reviewer status, and creation date.
+
+How the golden set is used
+- Retrieval offline tests compare the candidate set against labeled relevant record IDs and calculate Recall@K, Precision@K, MRR, nDCG, and filter accuracy.
+- Generation tests run the approved retrieval snapshot through the LLM and compare context precision/recall, groundedness, answer relevance, constraint adherence, citations, and refusal correctness.
+- Every prompt, embedding/index, BM25/hybrid-weight, taxonomy, or reranker change is run against the same frozen development set before broader testing.
+- The final test partition is not used for tuning and is reported once per release; its aggregate metrics and risk-category breakdown are both preserved.
+- Production traffic may be added to a shadow or review queue, but it becomes a new labeled benchmark only after human review and privacy/sensitivity checks. Unreviewed production logs are not automatically ground truth.
+- Periodic blind or out-of-distribution samples test whether the system generalizes beyond memorized examples.
+
 Create and version a representative golden set containing:
 - normal requests across destinations and activity types;
 - vague and incomplete requests;
@@ -295,18 +451,28 @@ Create and version a representative golden set containing:
 Each record has a request, expected constraints, relevant source IDs, review rubric, and approved result or known expected behavior.
 
 Retrieval metrics
-- Recall@K: relevant source exists in top K.
-- Precision@K: relevant sources in top K.
-- MRR: rank of first relevant source.
-- nDCG: ranking quality across relevant sources.
-- Filter accuracy: structured hard constraints match retrieval filters.
-- Retrieval coverage: enough relevant evidence was found.
-- Context precision: retrieved context is relevant.
-- Context recall: all required evidence was retrieved.
+The retrieval objective is recall-first: missing a relevant itinerary or source cannot be repaired by reranking or generation. Rank quality and precision determine how much of the small context window remains useful.
 
-Generation metrics
-- Groundedness/faithfulness: claims are supported by cited context.
-- Answer relevance: response directly satisfies the request.
+- Recall@K: percentage of labeled relevant historical records or source sections found in the candidate set at K. Primary metric for candidate recall. A relevant source absent at candidate retrieval has effectively failed before reranking.
+- Precision@K: percentage of the top K returned records that are relevant to the destination, request, and constraints.
+- MRR (Mean Reciprocal Rank): mean of 1/rank for the first relevant source across queries. It emphasizes fast placement of the first useful result and is sensitive to ranking failures.
+- nDCG (Normalized Discounted Cumulative Gain): ranking quality across all graded relevant records, with higher-ranked relevant records receiving more credit.
+- Filter accuracy: percentage of queries for which OpenSearch receives and applies the correct destination, duration, fare, activity, accessibility, and freshness constraints.
+- Retrieval coverage: percentage of queries for which the candidate set contains enough independent evidence to support a complete answer.
+- Recall@K and MRR/nDCG are measured separately before and after reranking so a reranker cannot hide a low-recall candidate set.
+
+The project does not yet have enough production evidence to publish numeric metric thresholds. Thresholds must be fixed from a versioned, human-labeled golden set and then used as release gates. Numeric targets must include K, test-split size, confidence interval, and separate results for lexical, semantic, vague, accessibility, stale-source, and conflict cases.
+
+Generation and grounding metrics
+These are separate from retrieval relevance:
+- Context precision: proportion of supplied context units that are relevant to the request.
+- Context recall: proportion of all required evidence from the labeled sources that reached the generation prompt.
+- Groundedness/faithfulness: percentage of factual claims supported by retrieved and cited context.
+- Answer relevance: whether the itinerary directly satisfies destination, trip length, traveler, activity, budget, and stated constraints.
+- Completeness: whether required itinerary fields and assumptions are present.
+- Constraint adherence: whether destination, duration, budget, accessibility, and policy constraints are respected.
+- Citation accuracy: whether each cited source and section actually supports the associated claim.
+- Hallucination rate: unsupported vendor, price, activity, policy, or destination claims per response or per 100 responses.
 - Completeness: required itinerary fields are present.
 - Constraint adherence: hard requirements are respected.
 - Citation accuracy: source references support each cited claim.

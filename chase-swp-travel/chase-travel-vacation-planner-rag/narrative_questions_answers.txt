@@ -97,3 +97,29 @@ Hallucination was controlled at the retrieval layer, not the prompt layer. By gr
 records from OpenSearch, we gave Claude factual context to reference instead of asking it to generate details from general knowledge. The system prompt explicitly told the model to base vendor and pricing claims on retrieved
 context,
 not prior knowledge. The DSL Builder?s hard structured filters further constrained the retrieval so the context was always relevant and aligned with the specific request.
+
+Interview Question 5 — What RAG metrics did you use, and which ones were retrieval versus generation metrics?
+We separated the pipeline stages. Retrieval was evaluated with Recall@K, Precision@K, MRR, nDCG, filter accuracy, and retrieval coverage. Recall@K was treated as the primary candidate-recall metric because a relevant record absent from the candidate set cannot be fixed by reranking or generation. MRR measures how quickly the first relevant result appears, and nDCG measures ranked usefulness across all relevant records.
+
+Generation was evaluated separately with context precision, context recall, groundedness/faithfulness, answer relevance, completeness, constraint adherence, citation accuracy, and hallucination rate. Context precision asks whether the supplied context was useful; context recall asks whether required evidence reached the prompt. Groundedness asks whether factual claims are supported by cited context, while answer relevance asks whether the itinerary actually answered the request.
+
+We do not report numeric quality thresholds until they are calibrated on a versioned, human-labeled golden set. Retrieval improvements are compared at fixed K and then before/after reranking. A change is promoted only if recall, precision/ranking, hard constraints, and groundedness meet their release gates without latency or safety regressions.
+
+Interview Question 6 — How did you prepare ground truth and use it for evaluation?
+We prepared a versioned golden set from redacted, stratified historical requests, not from model outputs. Travel and policy reviewers approved expected filters, relevant source/itinerary record IDs, itinerary constraints, citations, and whether a case should be answered, clarified, or routed to a human. Difficult and high-risk records received dual review and adjudication.
+
+The labels were tied to a frozen source snapshot and split by request/source lineage into development, test, and blind-test partitions. We used development data to tune BM25, embeddings, filters, prompts, and reranking. The test partition was used only for release reporting, and blind data was reserved for periodic independent validation. Production logs became labels only after redaction and human review; raw logs were not automatically ground truth.
+
+The golden set evaluated both retrieval and generation. It measured Recall@K, Precision@K, MRR, nDCG, filter accuracy, context precision/recall, groundedness, answer relevance, constraint adherence, citation accuracy, and refusal correctness. Every candidate change was replayed against the same frozen inputs and compared before release.
+
+Interview Question 4 — Can a user query require both lexical and semantic retrieval?
+Yes. Lexical and semantic retrieval cover different parts of a query.
+
+For example, “Plan a 5-day Rome cultural trip for a couple under $3,000” has:
+- Lexical needs: exact matches for terms such as Rome, Colosseum, cultural, couple, and an exact or similar activity/vendor name.
+- Semantic needs: vector similarity for concepts such as historical sightseeing, cultural experiences, couple-friendly travel, and comfortable accommodation.
+- Structured hard constraints: Italy, Rome, duration near five days, and a $3,000 fare ceiling.
+
+We use BM25/keyword retrieval for lexical matches and Titan Embeddings v2 plus kNN retrieval for semantic matches. OpenSearch combines those candidates with hard filters, and reranking determines the final order. We do not force the model to choose only one interpretation; it is a hybrid retrieval decision.
+
+If lexical matches are missing, we inspect BM25 text, exact fields, synonyms, and filter extraction. If semantic matches are missing, we inspect record text normalization, embedding quality, candidate recall, and reranking. Both are measured against a fixed golden set before changing production retrieval.
