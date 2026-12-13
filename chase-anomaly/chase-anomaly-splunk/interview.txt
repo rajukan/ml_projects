@@ -1,0 +1,801 @@
+CHASE CREDIT-CARD JOURNEY LATENCY EARLY-WARNING SYSTEM - SENIOR AI/ML ENGINEER INTERVIEW QUESTION BANK
+Project: Chase Digital Loan and Credit Application Gateway Early Warning
+Status: Prototype and interview preparation only
+
+PROJECT STATUS
+- DPS is the internal name for the customer-facing gateway used in Chase credit-card and digital loan application journeys. It is where the customer journey enters the backend.
+- CFS is the downstream service that provides loan offers and processes loan requests.
+- PCI is the downstream account-lookup and tokenization service used in the customer journey.
+- Because interviewers may not recognize these internal names, always explain the customer journey first and introduce DPS, CFS, and PCI only as supporting technical components.
+- The Splunk queries, data cleaning, join, and alert hooks are implemented in the prototype.
+- The detectors, span stitching, forecasting, dashboards, persistence, and production controls are synthetic or proposed.
+- The numerical results in code.md and run_output.txt came from synthetic seed 42 data. They are not production results.
+- A strong answer clearly distinguishes IMPLEMENTED, PROTOTYPE, and PROPOSED work and never presents synthetic metrics as real-world performance.
+
+RECOMMENDED INTERVIEW STORY
+
+1. PROBLEM STATEMENT
+"Chase credit-card customers were experiencing delays or failures when the digital loan and credit application journey contacted downstream services. The customer-facing gateway, DPS, calls CFS for loan offers and loan requests and PCI for account lookup and tokenization. When CFS or PCI slowed or returned errors, customers experienced higher latency or failures through the credit-card and loan application journey.
+Before this project, the team monitored three separate Splunk indexes. Each source had a different format, and incidents were correlated mainly by hand using trace_id. Detection was reactive: on-call engineers often found the problem after customers or other systems had already observed it."
+
+2. WHY THE PROBLEM WAS IMPORTANT
+"Latency and errors directly affected the Chase credit-card and digital loan application journey. The issue was not just a slow dashboard: a CFS delay could delay offers or loan submissions, while a PCI error could interrupt account lookup or tokenization.
+The problem was operationally expensive because one customer-facing symptom could originate in any of three services. Static thresholds were unreliable because normal latency was heavy-tailed and endpoint-specific. A single high threshold missed abnormal behavior, while a low threshold created alert storms. Failures could also be fast, so a latency-only rule missed 5xx bursts."
+
+3. OBJECTIVE
+"The objective was to detect DPS latency or error anomalies early, identify whether CFS, PCI, or DPS own overhead was responsible, and connect the result to the exact distributed-trace hop. The target was to reduce time-to-detection and time-to-first-hop, not simply produce an anomaly score."
+
+4. WHAT I BUILT
+"I built a prototype pipeline that pulls one 20-minute window from the three Splunk sources, canonicalizes the data, joins it on 16-character trace_id, computes latency and error features, and produces window and request-level alerts.
+The prototype implements the Splunk extraction, PCI duplicate and null-status handling, DPS-to-CFS/PCI joins, synthetic robust-z and Isolation Forest experiments, synthetic span stitching, and alert hooks. The real-data detector and hop localization are the next production steps, not claimable as deployed functionality."
+
+5. HOW THE DATA WAS CLEANED
+"The synthetic profile showed 329 PCI traces with duplicates and 90 rows with missing status. I kept the longest PCI duration and first non-null status per trace to avoid doubling the DPS join. I filled missing status with -1 so it remained visible and did not silently become success or failure. The rising -1 rate is itself a pipeline-health metric.
+DPS remained the join spine. CFS and PCI were attached to it on trace_id. Child rows arrived only 2 to 20 ms after DPS in CFS and 2 to 25 ms in PCI, which gave a useful timing sanity check."
+
+6. HOW DETECTION WORKED
+"Detection has two explainable layers. Layer 1 applies endpoint-aware robust baselines to 10-minute window signals: DPS latency, CFS p95 latency, PCI error rate, and DPS 5xx rate. It uses median and MAD instead of mean and standard deviation because latency is heavy-tailed.
+Layer 2 is an Isolation Forest over request features plus prior-window context. It can find combinations of signals, but rare behavior is not automatically harmful. Isolation Forest therefore supports investigation and ranking; it does not alone define a page.
+A proposed third layer forecasts whether DPS latency or error rate will breach in the next predict window using downstream signals that move first."
+
+7. HOW ATTRIBUTION WORKED
+"Window attribution checks downstream signals before DPS own overhead because a slow CFS can also slow DPS. When span data is available, the alert goes further: each trace is built as a parent-child tree, and self time is duration minus the union of child intervals. The hop is the originating 5xx span with no 5xx child, or otherwise the span whose self time is most elevated against its service baseline."
+
+8. WHY THE APPROACH WAS BETTER
+"A static threshold missed fast failures and did not account for endpoint-specific or heavy-tailed latency. A previous hand-weighted score was brittle because guessed weights and cutoffs interacted with traffic volume and window size. On synthetic sensitivity testing it only caught 2 of 8 incident windows at threshold 4 while producing 9 false alerts.
+The replacement uses robust baselines, minimum-sample gates, layer agreement, trailing context, calibrated metrics, and span evidence. It is better suited to explainable and replayable operations."
+
+9. LIMITATIONS
+"The project is not running in production and does not yet have a real frozen incident set. Synthetic recall, precision, AUC, and hop accuracy are not production guarantees. Real span field names, join coverage, breach thresholds, alert cadence, data classification, credential storage, and ownership also need confirmation."
+
+10. VALIDATION AND SUCCESS
+"Production success should be measured with precision at a fixed alert budget, recall of reviewed incident windows, lead time, attribution accuracy, hop accuracy, time-to-first-hop, duplicate alerts, and false alerts per day. The data-quality metrics include join coverage, null-status rate, duplicate-span rate, and span completeness.
+Before promotion, candidates must pass replay on a frozen time-based incident set, shadow mode, and operational release gates. A guardrail breach should stop the candidate and restore the last baseline, model, and threshold versions."
+
+11. BUSINESS IMPACT
+"I would measure time-to-detection and time-to-first-hop before and after the system using the same incident classes and measurement method. Minutes saved per incident can be multiplied by incident volume over a period. I would not claim realized savings until manual and assisted samples are collected from real incidents."
+
+12. TWO-MINUTE SPOKEN ANSWER
+"Chase customers can experience delays or failures while applying for or using digital loan and credit-card-related services. Behind that experience, the customer-facing gateway DPS calls CFS for offers and loan requests and PCI for account lookup and tokenization. Their delays and errors become gateway problems, but before this project we found incidents by manually reading three Splunk indexes and correlating trace ids. I built a prototype that pulls DPS, CFS, and PCI on a rolling window, cleans and joins the records, and evaluates endpoint-aware latency and error baselines.
+It has a fast explainable window layer and a second request-level Isolation Forest layer. On a flag, it traces the distributed spans so an engineer starts with CFS, PCI, or DPS self time instead of reviewing the entire trace. The project is intentionally transparent about its status: extraction and alert code are implemented, while detectors and span stitching are validated mainly on synthetic data.
+My first weighted rule was brittle, so I replaced it with baselines, data-quality gates, trailing context, calibrated review, and span evidence. The next step is a real labeled incident set, replay and shadow testing, and a guarded production rollout."
+
+INTERVIEW ANSWER GUIDELINES
+- Begin with the problem, why it mattered, the objective, and the users affected.
+- State exactly what was implemented, prototyped, or proposed.
+- Use numbers only with the synthetic/production distinction.
+- Explain a tradeoff, failure mode, and metric in every senior-level answer.
+- Avoid claiming that a model score proves root cause.
+
+SECTION 1 - 90-SECOND INTRODUCTION
+1. In two minutes, explain the gateway latency early-warning project.
+2. What problem did this system solve for Chase customers and on-call engineers?
+3. Why is DPS latency an important customer-facing signal?
+4. What is CFS, what is PCI, and how do they affect DPS?
+5. Who is the primary user of an alert: SRE, application engineer, support owner, or service owner?
+6. What decisions should the system make versus recommend?
+7. What was the state of the process before this project?
+8. What was the target outcome: detection, prediction, attribution, or all three?
+9. What was the rolling lookback and why was that duration chosen?
+10. What did you personally build versus design or recommend?
+11. What parts are implemented, prototype-only, and production-proposed?
+12. What would you say if asked for the project impact today?
+13. What impact should not be claimed because production evidence is missing?
+14. How would you measure time-to-detect in a real incident?
+15. How would you measure lead time and time-to-first-hop?
+
+SECTION 2 - BUSINESS CONTEXT AND REQUIREMENTS
+16. How did you define an incident for this system?
+17. Is an incident a window, a trace, a breach of p95, a 5xx burst, or a human-reviewed outage?
+18. What is the distinction between a customer impact, a technical anomaly, and an incident?
+19. What latency threshold constitutes a breach?
+20. Which DPS endpoints need endpoint-specific baselines?
+21. Which types of errors should page immediately?
+22. How would you handle PCI 503 errors that are propagated by DPS?
+23. How would you distinguish DPS application overhead from downstream CFS or PCI slowdowns?
+24. How should the system react to 4xx errors versus 5xx errors?
+25. Should 404, 400, or 401 have anomaly scoring or only audit/routing treatment?
+26. What is the minimum sample size required before alerting?
+27. How does traffic volume affect thresholds and false-alert budgets?
+28. What false-alert tolerance would the on-call team accept?
+29. What is the cost of a missed incident compared with an extra alert?
+30. Is the requirement real-time, near-real-time, or batch?
+31. What is the target cadence and maximum end-to-end job latency?
+32. What should happen if a breach occurs during an incomplete window?
+33. How should sustained incidents differ from transient spikes?
+34. Should one incident generate one alert or one alert per affected trace?
+35. What fields must be in the alert contract?
+36. What fields must never be included in the alert?
+37. Is trace_id sensitive, and how should it be governed?
+38. How should URI cardinality be controlled?
+39. How would you support deployments and release changes?
+40. How would you onboard a new DPS endpoint or downstream service?
+41. What ownership model is required across DPS, CFS, PCI, data, ML, and SRE?
+42. How would you define success for the on-call engineers rather than only model accuracy?
+43. What adoption metric shows that engineers trust the alerts?
+44. What is the rollback plan if the system creates an alert storm?
+
+SECTION 3 - SPLUNK, INGESTION, AND ETL
+45. Walk through the end-to-end architecture from source log to alert.
+46. How does the SplunkConnector execute the three source pulls?
+47. Why use a 20-minute rolling lookback?
+48. What are the indexes and sourcetypes for DPS, CFS, and PCI?
+49. Why is DPS extraction simpler than CFS and PCI extraction?
+50. Which native DPS fields map to canonical names?
+51. How does the system convert timestamps to epoch milliseconds?
+52. How would you handle timezone boundaries, daylight saving, and DST changes?
+53. How do CFS and PCI JSON logs differ in format?
+54. How should rex extraction be designed for maintainability?
+55. What happens if the rex pattern fails for a source?
+56. What should be captured for every raw Splunk pull?
+57. Should raw logs be persisted for replay?
+58. How would you control Splunk query cost and index load?
+59. How would you paginate or cap a query returning many rows?
+60. How would you handle late-arriving logs?
+61. How would you handle partial source availability?
+62. Should partial windows be scored or marked degraded?
+63. What fields are required for a valid joined row?
+64. How would you detect a source schema or field-name change?
+65. How would you implement schema versioning?
+66. How would you isolate extraction logic by source?
+67. How would you test an SPL query after a log-format change?
+68. What happens if the source volume suddenly drops by 80 percent?
+69. What happens if it increases by 10 times?
+70. How would you scale the pipeline horizontally?
+71. What are the most expensive stages in the pipeline?
+72. How would you set timeouts and bounded retries for Splunk?
+73. How would you implement backpressure and rate limiting?
+74. How would you cache results or baselines?
+75. Should repeated windows overlap, and how would that affect duplicate alerts?
+76. How would you support replay of a historical incident?
+77. How would you reproduce an alert end to end?
+78. What audit fields are required for a scored window?
+79. How would you connect a Splunk search to the alert evidence?
+80. How would you protect credentials used to query Splunk?
+
+SECTION 4 - IDENTITY, JOINS, AND DATA QUALITY
+81. Why join DPS, CFS, and PCI on trace_id?
+82. What is the expected cardinality of trace_id in each source?
+83. What is a 16-hex trace_id, and what assumptions does that make?
+84. What is the risk of a UUID or collision assumption?
+85. Why should DPII or customer identifiers never be used as join keys?
+86. How would you handle duplicate PCI traces?
+87. Was the longest-duration and first-non-null-status dedupe rule safe?
+88. When might the longest duration select a retry or child call incorrectly?
+89. What is the difference between retry, nested span, repeated log line, and duplicate ingestion?
+90. How should deduplication change once span_id is available?
+91. Why is filling missing PCI status with -1 reasonable or unsafe?
+92. What null representation is better for status_code modeling?
+93. How would you monitor a rising -1 status rate?
+94. What join coverage was observed in the synthetic data?
+95. How should missing CFS or PCI data affect feature values?
+96. Should missing downstream data mean unhealthy, missing, or unknown?
+97. How would you impute missing child durations?
+98. Which missingness indicators should be features?
+99. What join quality gates would block or degrade an alert?
+100. How would you detect accidental fan-out during a join?
+101. How would you detect duplicate joining at DPS level?
+102. How would you estimate join coverage in real production?
+103. What does a 95 percent join coverage threshold mean operationally?
+104. How do 2 to 20 ms CFS lag and 2 to 25 ms PCI lag help validation?
+105. How would you validate child-span timing relative to root start time?
+106. How would you handle clock skew between services?
+107. How would you handle clock skew within one distributed trace?
+108. How would you detect orphan spans?
+109. What makes a span tree partial versus invalid?
+110. How would you cap depth and fan-out in a trace lookup?
+111. How would you choose an error budget for data-quality gates?
+112. Which data-quality metrics should be dashboards and which should page?
+113. How would you test regex, dedupe, join, and self-time logic with unit tests?
+114. What edge cases should be in the test fixtures?
+115. How would you generate synthetic incidents with realistic distributions?
+
+SECTION 5 - DISTRIBUTED TRACING AND SPAN STITCHING
+116. Explain the span table for one request.
+117. What is the difference between trace_id, span_id, and parent_span_id?
+118. Which field is the root and how do you detect it?
+119. How would you build a call tree from flat log rows?
+120. What is the difference between wall-clock duration and self time?
+121. How do you calculate self time when children are sequential?
+122. How do you calculate self time when children overlap?
+123. How do you handle parallel children with merged intervals?
+124. Why is union of child intervals more correct than summing child durations?
+125. What is the maximum allowed hop-share and why?
+126. How would you localize an error to an exact hop?
+127. What is the fallback rule when no span has a 5xx status?
+128. How would you select a hop using self time above a service baseline?
+129. What are the normal self-time baselines per service?
+130. How would you compare the hop against service-specific rather than global baselines?
+131. How would you use span status in addition to request status?
+132. What is the difference between a propagated error and an originating error?
+133. How would you handle a 5xx span with a 5xx child?
+134. How would you handle a 5xx at both DPS and PCI?
+135. What happens if an intermediate span is missing?
+136. How would you mark confidence for an inferred hop?
+137. How would you prevent the system from guessing a hop without sufficient evidence?
+138. How would you cap lookups for flagged trace_ids?
+139. How would you handle a trace with thousands of spans?
+140. What is a partial tree and how should an alert present it?
+141. How would you distinguish a missing parent from an intentionally independent root?
+142. Which real trace/span field names must be confirmed?
+143. Could OpenTelemetry replace custom span stitching?
+144. If a tracing backend already existed, why not use it directly?
+145. How would you reconcile b3 or W3C trace context fields with native Splunk fields?
+146. How would you verify that span_id and parent_span_id are globally unique within a trace?
+147. How would you detect duplicate span_id rows?
+148. How would you handle span retries?
+149. How would you handle a nested PCI call represented as a second PCI span?
+150. How would you measure self-time localization accuracy against service-owner labels?
+
+SECTION 6 - FEATURE ENGINEERING AND MODEL DESIGN
+151. What features enter the model and why?
+152. Why separate the key frame from the feature matrix?
+153. Why must trace_id and span ids never enter the feature matrix?
+154. Why must raw time not enter the model directly?
+155. How would you encode hour of day safely?
+156. How would you encode URI without leaking rare endpoint behavior?
+157. How would you create per-endpoint robust z-scores?
+158. What is the cfs_share feature and why is it useful?
+159. What is dps_minus_max and how does it help attribution?
+160. How would you represent missing service durations?
+161. Why should missingness be explicit rather than always imputed to zero?
+162. What per-layer error features would you create?
+163. How would you distinguish 4xx and 5xx rates from absolute counts?
+164. What is the unit of analysis: request or window?
+165. How does unit choice affect precision and recall?
+166. How would you create a 10-minute window feature table?
+167. What is robust z-score and why use median and MAD?
+168. What can robust z-score fail to capture?
+169. How would you estimate seasonality?
+170. Would you use day of week, hour of day, and recent deployment features?
+171. How would you avoid using deployment leakage as future knowledge?
+172. What is endpoint mix drift?
+173. How would you normalize by traffic volume?
+174. How would you use heavy-tail transforms?
+175. Why might log transforming latency improve or harm a model?
+176. How would you handle outliers during baseline fitting?
+177. Should anomalies remain in the baseline or be excluded?
+178. How would you design a versioned feature schema?
+179. How would you keep features deterministic and replayable?
+180. How would you document feature semantics and owners?
+
+SECTION 7 - LAYERED ANOMALY DETECTION
+181. Why use three layered signals instead of one anomaly model?
+182. Why are static thresholds not sufficient for this project?
+183. What did the synthetic CFS p50, p95, p99, and maximum show?
+184. Why does a latency-only rule miss fast-failing 5xx traffic?
+185. What is the role of Layer 1?
+186. What signals does Layer 1 use?
+187. Why use per-uri robust z-scores for DPS latency?
+188. How would you calculate CFS p95 and PCI error z-scores?
+189. How would you gate a signal by minimum sample size?
+190. Why is 16 requests insufficient for a confidence sample?
+191. What is the role of Layer 2?
+192. Why did you choose Isolation Forest?
+193. How does Isolation Forest rank an observation?
+194. How does contamination affect Isolation Forest?
+195. How does Isolation Forest handle mixed numeric features?
+196. What feature scaling is needed before Isolation Forest?
+197. Why is Isolation Forest weak at explaining the cause?
+198. How does Isolation Forest differ from Local Outlier Factor?
+199. Why might one-class SVM not be suitable?
+200. Why might autoencoder reconstruction be unsuitable for this dataset?
+201. Why might a supervised classifier be inappropriate initially?
+202. What is the base rate of affected requests in the synthetic run?
+203. Why is a 4.5 percent base rate challenging for classification?
+204. How would you handle class imbalance in production?
+205. What is the role of trailing-window context?
+206. Why did same-window context leak the incident?
+207. Why is a 0.819 AUC with trailing context more honest than 0.894 with same-window context?
+208. What is the difference between forecast and detection?
+209. What would a Layer 3 predictive model forecast?
+210. How would you label whether DPS breaches in the next predict_window?
+211. How would you avoid target leakage in a prediction label?
+212. How would you generate offline leading indicators?
+213. How would you combine Layer 1 and Layer 2?
+214. What should happen when layers disagree?
+215. What threshold should trigger a high-confidence alert?
+216. How would you evaluate alert calibration rather than ranking alone?
+217. How would you convert model scores into severity?
+218. Should severity be a probability or an ordinal level?
+219. How would you maintain calibration over time?
+220. How would you validate that a model score has a consistent meaning across URIs?
+221. How would you assess model confidence?
+222. How would you compare robust baselines with statistical process control charts?
+223. How would you compare change-point detection with window anomaly detection?
+224. How would you apply EWMA or CUSUM to this problem?
+225. How would you detect sustained degradation versus sudden spikes?
+
+SECTION 8 - BOTTLENECK ATTRIBUTION
+226. What does bottleneck attribution mean in this project?
+227. How would you distinguish the root service from the slowest child?
+228. Why check downstream layers before DPS own-overhead?
+229. What happened to CFS and DPS latency correlation in the synthetic data?
+230. How would you use PCI error z-score as downstream-first evidence?
+231. What priority rule should choose CFS, PCI, or DPS?
+232. When should span self time override window-level attribution?
+233. How would you handle an incident caused by network latency between services?
+234. How would you handle DNS or load-balancer issues?
+235. How would you handle resource saturation in DPS that affects downstream calls?
+236. How would you avoid blaming downstream services for a DPS retry storm?
+237. How would you attribute a propagated PCI 503?
+238. How would you distinguish application timeout from upstream gateway timeout?
+239. What evidence would be required to call the bottleneck PCI?
+240. What evidence would be required to call the bottleneck DPS?
+241. How would you present uncertainty for shared bottlenecks?
+242. What is the difference between contributing and causal?
+243. How would you use dependency topology in attribution?
+244. How would you use deployment timing in attribution?
+245. How would you ensure attribution is testable?
+
+SECTION 9 - EVALUATION, LABELING, AND RELEASE GATES
+246. What is the problem with evaluating only synthetic injected incidents?
+247. How would you build a frozen incident set?
+248. What fields should an incident record contain?
+249. Who should mark incident start, end, responsible layer, and responsible hop?
+250. How would you adjudicate disagreements between reviewers?
+251. How would you prevent leakage between incident windows?
+252. Why split labels by time rather than randomly?
+253. Why split by incident lineage rather than individual request?
+254. What is the difference between development, test, and blind partitions?
+255. Why should production alerts become labels only after human review?
+256. How would you handle missed incidents that have no historical alert record?
+257. What metrics are relevant for window-level detection?
+258. What metrics are relevant for trace-level ranking?
+259. How would you measure precision at a fixed alert budget?
+260. How would you set a false-alert budget in alerts per day?
+261. How would you measure recall for incident windows?
+262. How would you measure lead time?
+263. How would you define negative lead time?
+264. How would you measure attribution accuracy?
+265. How would you measure hop accuracy?
+266. How would you measure time-to-first-hop?
+267. How would you calculate duplicate-alert rate after cooldown?
+268. How would you report confidence intervals for prototype metrics?
+269. Why is recall 1.00 on large synthetic incidents not enough?
+270. Why is a 0.836 synthetic hop accuracy not enough for production?
+271. What is precision in the Isolation Forest top-300 result, and why is it 0.23?
+272. Why was hop accuracy on those detector hits 0.882 while overall detection precision was low?
+273. How would you interpret PR-AUC at a 4.5 percent base rate?
+274. How would you compare ROC-AUC and PR-AUC for this problem?
+275. How would you choose the alert threshold from PR curves?
+276. How would you choose the threshold for a cost-sensitive operating point?
+277. What release gates would you require before production?
+278. How would you set numeric thresholds after calibration?
+279. How would you use shadow mode before alias cutover?
+280. What guardrails trigger automatic rollback?
+281. How would you compare a candidate model with the active model fairly?
+282. How would you test a change on a replay set from a prior incident?
+283. How would you test an entirely unseen incident class?
+284. How would you measure false alerts caused by traffic mix change?
+285. How would you test endpoint addition or removal?
+286. How would you test small-sample windows?
+287. How would you test missing spans and missing sources?
+288. How would you test DST and clock changes?
+289. How would you test Splunk format changes?
+290. What should be included in a model or baseline card?
+
+SECTION 10 - HAND-WEIGHTED SCORE FAILURE
+291. Describe the earlier hand-weighted scoring approach.
+292. What was wrong with guessed weights?
+293. What was wrong with a threshold as a cliff?
+294. Why can only a few discrete scores make calibration unreliable?
+295. How did window size interact with traffic volume?
+296. Why was an absolute latency cutoff unsuitable?
+297. Why was application-related error attribution unsafe without span data?
+298. How would you reproduce the brittleness in a sensitivity sweep?
+299. What does it mean to vary threshold, gate_n, lat_cut, window size, and traffic?
+300. What synthetic results showed the weakness of the earlier rule?
+301. Why did the rule miss PCI error bursts?
+302. Why did the rule miss DPS overhead spikes?
+303. Why did no setting among 135 synthetic configurations meet 0.8 recall and at most 2 false alerts?
+304. What did the sweep prove and what did it not prove?
+305. What should replace a weighted detector?
+306. Is a weighted score ever acceptable?
+307. How would you use weighted severity only after detection?
+308. How would you calibrate weights from labeled incidents?
+309. How would you version weights and cutoffs?
+310. How would you compare a weighted severity rubric against a probabilistic calibration?
+311. What is the risk of a single critical override?
+312. How would you test override logic for sustained 5xx errors?
+
+SECTION 11 - DRIFT, BASELINES, AND GOVERNANCE
+313. How would you distinguish concept drift from covariate drift?
+314. How would you monitor per-URI median and p95 drift?
+315. How would you monitor per-layer error-rate drift?
+316. How would you monitor traffic mix drift?
+317. How would you monitor null-status and duplicate-span drift?
+318. How would you monitor join coverage drift?
+319. How would you monitor span completeness drift?
+320. How would you monitor hop reclassification drift?
+321. How would you decide whether to rebuild a baseline?
+322. How would you use a versioned baseline alias?
+323. How would you build a new baseline without overwriting the active baseline?
+324. How would you replay it on frozen windows?
+325. How would you shadow it on live traffic?
+326. When would you cut over atomically?
+327. What rollback windows and retention rules should apply?
+328. How often would you review baselines?
+329. What triggers an out-of-cycle baseline refresh?
+330. How would you handle a deployment in one of the services?
+331. How would you handle a new endpoint with no sufficient baseline?
+332. How would you handle planned maintenance or load testing?
+333. How would you suppress or annotate expected anomalies?
+334. How would you record a decision to change a threshold?
+335. What must be in a model release decision record?
+336. Who approves baseline and threshold changes?
+337. How would you support backward compatibility for old feature schemas?
+338. How would you perform audit sampling of decisions?
+339. How would you handle a model version that fails only for PCI?
+340. How would you communicate a rollback to on-call teams?
+
+SECTION 12 - ALERTING, COOLDOWN, AND ACTIONABILITY
+341. What should the alert contract contain?
+342. What evidence must be linked from every alert?
+343. How would you link an alert to a Splunk search?
+344. Why include the baseline and model version?
+345. What should happen if evidence quality is incomplete?
+346. Why should the alert not claim a hop when the span tree is partial?
+347. How does cooldown per trace_id work?
+348. What additional cooldown dimensions are needed?
+349. How would you alert once per sustained incident window?
+350. How would you deduplicate alerts across CFS and DPS signals?
+351. How would you prioritize an alert when multiple services are anomalous?
+352. What is the minimum sample gate for a low-confidence alert?
+353. How would you set alert severity?
+354. How would you avoid alert storms during sustained CFS incidents?
+355. What channels should receive alerts?
+356. How would you implement email, webhook, and Teams delivery?
+357. How would you ensure alert delivery is idempotent?
+358. How would you handle duplicate webhook retries?
+359. How would you ensure alert-channel delivery is observable?
+360. How would you store acknowledgment and outcome labels?
+361. How would you handle ignored alerts without labeling them false positives?
+362. How would you route a DPS-specific alert to the DPS owner?
+363. How would you route a PCI-specific alert to the PCI owner?
+364. How would you route data-quality problems to the pipeline owner?
+365. How would you let on-call engineers add comments to the audit record?
+
+SECTION 13 - PRODUCTION RELIABILITY AND SRE
+366. What would the production architecture look like?
+367. Which components should be scheduled as jobs versus streaming services?
+368. What are the P50, P95, and P99 targets for each pipeline stage?
+369. How would you measure end-to-end latency?
+370. What happens if a Splunk pull times out?
+371. What is the bounded retry policy?
+372. How would you implement a circuit breaker for Splunk?
+373. How would you implement a circuit breaker for alert channels?
+374. How would you handle a span lookup store outage?
+375. How would you degrade if Layer 2 is unavailable?
+376. How would you degrade if PCI is unavailable?
+377. How would you avoid assuming an unavailable source is healthy?
+378. How would you mark a window low-confidence or unscored?
+379. How would you process out-of-order data?
+380. How would you handle partition or watermark logic?
+381. How would you ensure exactly-once alert behavior?
+382. What is the difference between at-least-once and exactly-once in this system?
+383. How would you implement idempotency on trace_id and window_id?
+384. How would you scale extraction and join for more traffic?
+385. How would you control memory usage for large traces?
+386. How would you page on pipeline stalls?
+387. How would you page on rex format break or null-rate spikes?
+388. How would you page on join coverage collapse?
+389. How would you page on stitching failure?
+390. How would you page on abrupt baseline or hop drift?
+391. How would you test failover and retry behavior?
+392. How would you perform a load test?
+393. How would you perform chaos testing on missing sources?
+394. How would you perform chaos testing on late data?
+395. How would you test Splunk credential expiration?
+
+SECTION 14 - SECURITY, PRIVACY, AND COMPLIANCE
+396. What data classification applies to PCI logs?
+397. What customer or account fields must not enter features?
+398. Is URI data safe to include in alerts?
+399. Is trace_id safe to retain?
+400. What is the retention period for raw pulls, spans, and alerts?
+401. How would you encrypt data in transit and at rest?
+402. How would you restrict Splunk index access?
+403. How would you restrict access to alert evidence?
+404. How would you store Splunk credentials securely?
+405. How would you rotate the credentials?
+406. How would you audit credential use?
+407. How would you redact sensitive fields before persistence?
+408. How would you handle PCI card or account identifiers in raw logs?
+409. How would you prevent prompt or log injection in an LLM summary?
+410. How would you implement least-privilege access for the pipeline?
+411. How would you keep model artifacts versioned and protected?
+412. How would you record which data a model was trained on?
+413. How would you support deletion or retention policy requests?
+414. How would you avoid copying unnecessary identifiers into audit records?
+415. What security review is required before production launch?
+
+SECTION 15 - DATA PLATFORM AND MLOps
+416. How would you store immutable raw pulls?
+417. How would you store versioned features?
+418. How would you store baselines?
+419. How would you store model artifacts?
+420. How would you store spans and stitched trees?
+421. How would you store audit manifests?
+422. What checksums would prove a replay used the correct data?
+423. How would you make model and feature versions queryable?
+424. How would you implement atomic alias cutover?
+425. How would you maintain backward-compatible baseline aliases?
+426. How would you run nightly replay?
+427. How would you run weekly drift tests?
+428. How would you run quarterly incident-set reviews?
+429. How would you track code, data, baseline, model, and threshold versions together?
+430. How would you implement CI/CD for this pipeline?
+431. What unit tests are required?
+432. What integration tests are required?
+433. What replay tests are required?
+434. What performance tests are required?
+435. How would you automate deployment rollback?
+436. How would you maintain a golden incident set?
+437. How would you prevent golden-set drift or review staleness?
+438. How would you annotate data and model cards?
+439. How would you reduce technical debt in SPL rex extraction?
+440. How would you reduce duplication across multiple indexes?
+
+SECTION 16 - GENAI AND LLM USE
+441. Where could an LLM improve this system?
+442. Where should an LLM not decide whether to alert?
+443. Why should an LLM not name a root cause without evidence?
+444. How would you summarize an alert for an on-call engineer?
+445. What evidence fields must be cited in a generated summary?
+446. How would you prevent hallucinated hop names?
+447. How would you constrain the output schema?
+448. How would you require grounded spans and baseline values?
+449. How would you generate incident notes from facts?
+450. How would you compare generated notes with human-authored notes?
+451. How would you evaluate factuality and omission?
+452. How would you keep sensitive log content out of prompts?
+453. How would you use RAG for prior similar incidents?
+454. How would you verify retrieved incident documents?
+455. How would you prevent cross-tenant or cross-team retrieval?
+456. How would you implement human approval for consequential actions?
+457. Can the LLM suggest next checks without taking remediation actions?
+458. How would you log the LLM model and prompt version?
+459. How would you test prompt injection from URI or message fields?
+460. What metrics would justify adding an LLM to the workflow?
+
+SECTION 17 - IMPACT AND BUSINESS METRICS
+461. How would you establish a pre-project time-to-detect baseline?
+462. How would you establish a pre-project time-to-first-hop baseline?
+463. How would you compare assisted and manual incident handling?
+464. What does minutes saved per incident mean?
+465. How would you calculate hours saved over a measurement period?
+466. Why should false-alert burden also be measured?
+467. How would you measure alert acknowledgment time?
+468. How would you measure mean time to resolution?
+469. How would you measure customer impact or SLA compliance?
+470. How would you avoid attributing all resolution improvement to the ML system?
+471. What is the cost of a false page?
+472. What is the cost of a missed incident?
+473. How would you run an observational impact study?
+474. How would you run an A/B or switchback experiment safely?
+475. What customer metrics could be available without leaking customer data?
+476. What incident classes should be in the impact sample?
+477. When would you claim realized savings?
+478. What does the prototype prove about business impact today?
+479. What executive narrative would you use for this project?
+480. What three future measurements are required before claiming ROI?
+
+SECTION 18 - LIVE CODING AND TECHNICAL DEEP DIVES
+481. Write or outline an SPL query for DPS records with native fields.
+482. Write or outline rex expressions for CFS and PCI raw JSON.
+483. Parse mixed ISO timestamps and epoch-millisecond timestamps.
+484. Clean PCI statuses and durations safely.
+485. Implement PCI dedupe as a group-by operation.
+486. Implement a trace_id join with coverage reporting.
+487. Detect duplicate keys after a join.
+488. Implement robust median and MAD z-score.
+489. Implement per-URI baseline lookup.
+490. Implement a 10-minute window aggregation.
+491. Implement a trailing-window feature table without leakage.
+492. Implement Isolation Forest score attachment by row order.
+493. Explain what score direction means for Isolation Forest.
+494. Implement a minimum-sample gate.
+495. Implement span interval union.
+496. Implement self-time calculation for a span.
+497. Build a parent-child tree and detect cycles.
+498. Detect orphan spans and missing roots.
+499. Implement error-origin hop selection.
+500. Implement fallback to trace-level alert.
+501. Implement cooldown per trace_id.
+502. Implement duplicate alert suppression with a window id.
+503. Implement bounded retry for three source pulls.
+504. Implement a timeout and partial-degradation policy.
+505. Implement unit tests for missing status, duplicate trace, and partial tree.
+506. Implement a replay function from versioned baseline and frozen window rows.
+507. Show how you would measure P95 stage latency.
+508. Show how you would represent data-quality failure in an alert.
+509. Show how you would validate feature schema compatibility.
+510. Show how you would implement model artifact rollback.
+
+SECTION 19 - SYSTEM DESIGN WHITEBOARD QUESTIONS
+511. Design the system for 100 times the current DPS volume.
+512. Design it for multiple regions.
+513. Design it for multiple Chase credit-card and digital loan application gateways.
+514. Design it for real-time streaming instead of rolling batch.
+515. Design it for replay and incident forensics.
+516. Where would you use Kafka or event streaming?
+517. Where would you use object storage?
+518. Where would you use a feature store?
+519. Where would you use a tracing backend?
+520. Where would you keep the source of truth for raw logs?
+521. How would you partition data across trace_id and time?
+522. How would you ensure ordered processing by window?
+523. How would you support backfill safely?
+524. How would you support blue-green baseline deployment?
+525. How would you support canary model deployment?
+526. How would you support multi-service model ownership?
+527. How would you design the alert API?
+528. How would you design the incident audit store?
+529. How would you design the golden incident set?
+530. How would you design alert acknowledgment and feedback?
+531. How would you implement tenant or team isolation?
+532. How would you implement cost attribution for Splunk queries?
+533. How would you add a fourth downstream service?
+534. How would you add endpoint-specific service-level objectives?
+535. How would you implement regional baselines?
+536. How would you support new incident types unrelated to latency?
+537. How would you evolve this system to transaction-level fraud or availability detection?
+538. What not to build in the first production version?
+539. What components can stay deterministic rather than ML-based?
+540. What is the simplest MVP that could provide measurable value?
+
+SECTION 20 - BEHAVIORAL AND SENIOR LEADERSHIP
+541. Tell me about a disagreement with a service owner over root cause.
+542. Tell me about a time you overclaimed model performance.
+543. Tell me about a model or rule that failed in production.
+544. How did you discover the failure?
+545. How did you respond at the incident level?
+546. How did you prevent recurrence?
+547. Tell me about the hand-weighted score lesson.
+548. How did you use synthetic data responsibly?
+549. How do you distinguish a prototype from a production claim?
+550. How do you influence teams to adopt evidence gates?
+551. How do you handle pressure to launch quickly?
+552. How do you prioritize false positives versus missed incidents?
+553. How do you communicate uncertain attribution to on-call engineers?
+554. How do you get service owners to label incidents?
+555. How do you run a blameless postmortem for an alerting failure?
+556. How do you mentor junior engineers on data quality?
+557. How do you establish data and model ownership?
+558. How do you negotiate service-level objectives for the pipeline?
+559. How do you align engineering, SRE, security, and compliance?
+560. How do you say no to a feature that adds risk without evidence?
+561. How do you balance rapid prototyping with production governance?
+562. Describe an architecture decision you would reverse if you could.
+563. How do you handle incomplete requirements?
+564. How do you keep a model transparent to non-ML stakeholders?
+565. How do you make a tradeoff decision when recall and false alerts conflict?
+
+SECTION 21 - QUESTIONS FOR THE INTERVIEWER
+566. What are the real DPS, CFS, and PCI baseline datasets and incident labels today?
+567. Which parts of the gateway telemetry are already available in Splunk versus a tracing backend?
+568. What is the actual data classification and retention policy for PCI logs?
+569. What are the existing SLOs for DPS, CFS, and PCI?
+570. What is the current time-to-detect and time-to-first-hop?
+571. What is the expected alert cadence and on-call ownership?
+572. What alert precision and recall are acceptable?
+573. What happens today during a gateway outage or partial degradation?
+574. Which teams own the code and the data pipeline?
+575. How are incident labels collected and adjudicated today?
+576. Are distributed trace fields already normalized, or must they be extracted from multiple formats?
+577. What deployment platform is used for batch jobs and models?
+578. Is streaming telemetry available and approved for use?
+579. What is the approval process for a new model or threshold in production?
+580. How are false-positive and missed-incident costs evaluated?
+
+SECTION 22 - STRONG-FOLLOW-UP SUGGESTIONS
+581. Candidate overstates production accuracy: ask for the data source, split, base rate, and confidence interval.
+582. Candidate says "Isolation Forest finds anomalies": ask what is harmful versus merely rare.
+583. Candidate says "span stitching localizes root cause": ask for partial-tree and confidence behavior.
+584. Candidate says "dedupe PCI": ask whether span_id changes the definition.
+585. Candidate says "join on trace_id": ask for coverage, cardinality, and late-arrival behavior.
+586. Candidate says "robust z-score": ask how the baseline is built and updated.
+587. Candidate says "use a 10-minute window": ask what happens for an incident shorter than a window.
+588. Candidate says "alert every anomaly": ask for false-alert budget and cooldown.
+589. Candidate says "the model predicts a breach": ask for the exact target and target horizon.
+590. Candidate says "the LLM explains it": ask for grounding, citation, and failure behavior.
+591. Candidate says "the system is secure": ask for threat model and PCI data handling.
+592. Candidate says "the system scales": ask for P99 and load-test evidence.
+593. Candidate says "the team used an incident set": ask who labeled it and how disagreements were resolved.
+594. Candidate says "the project saved time": ask for baseline, matched sample, and measurement period.
+595. Candidate says "we would just retrain": ask about drift, replay, shadow, rollback, and alias cutover.
+
+SECTION 23 - EVALUATION RUBRIC FOR INTERVIEWERS
+Senior AI/ML Engineer - strong signals
+- Leads with the customer and business problem.
+- Clearly separates implemented, prototype, and proposed work.
+- Does not present synthetic results as production results.
+- Understands data quality as a first-class system feature.
+- Designs endpoint-specific and volume-aware baselines.
+- Uses layered detection and explains why one model is insufficient.
+- Avoids identifier leakage and leakage from same-window context.
+- Understands trace/span semantics and self-time calculation.
+- Explains calibration, golden sets, and time-based splits.
+- Defines evidence and low-confidence behavior for alerts.
+- Includes security, privacy, reliability, and cost.
+- Has a practical rollout plan: replay, shadow, gates, cutover, rollback.
+- Gives an ownership model across ML, SRE, Splunk, and service teams.
+- Measures both model quality and operational value.
+- Shows a lesson from failure and changes the design based on evidence.
+
+Weak signals
+- Claims "root cause" certainty from a score.
+- Quotes synthetic metrics as real performance.
+- Uses static thresholds or hand weights without calibration.
+- Ignores missing downstream data or join quality.
+- Treats trace_id and span_id as model features.
+- Uses random splits for incident data.
+- Uses same-window context in an online design.
+- Has no human review or incident-set process.
+- Has no production rollback or data-quality gate.
+- Proposes an LLM as the detector or authority.
+- Cannot explain implementation status.
+- Has no end-to-end architecture or ownership.
+
+PROJECT-CRITICAL QUESTIONS WITH ANSWERS - TOP 20
+
+1. Is this system running in production, and which components are implemented?
+Answer: No. The prototype implements Splunk pulls, field renaming and rex extraction, PCI cleaning, DPS spine joins, and the email, webhook, and Teams alert hooks. The detector, span stitching, forecasting, persistence, replay, and most governance controls are synthetic or proposed. I would state that distinction clearly.
+
+2. What exact problem and customer impact is it trying to prevent?
+Answer: Chase customers can experience delays or failures in the digital credit-card or loan application journey. DPS is the internal name for the customer-facing gateway; it depends on CFS for offers and loan requests and PCI for account lookup and tokenization. CFS or PCI degradation can increase gateway latency or return errors during the journey. The manual process reads three different Splunk indexes and is slow and reactive, so the objective is earlier detection and faster identification of the responsible downstream layer or hop.
+
+3. Why should latency be baselined by endpoint rather than use a global threshold?
+Answer: Normal latency differs by DPS URI and CFS/PCI operation, while latency is heavy-tailed. CFS in the synthetic profile has p50 137 ms and p99 894 ms. A global threshold either ignores abnormal behavior on fast endpoints or floods alerts for normal slow tails on other endpoints. Baseline by URI, status class, hour, and traffic conditions where needed.
+
+4. How did you clean PCI duplicates and missing status values?
+Answer: The prototype found 329 duplicate PCI traces, or 9.7 percent, and 90 missing status rows, or 2.4 percent. It selected the longest PCI duration and first non-null status per trace to avoid multiplying DPS rows. It used -1 for missing status. With real span fields, duplicate handling should be performed with span_id and parent_span_id rather than blindly reducing every repeated trace.
+
+5. How is DPS joined to CFS and PCI, and what happens on low join coverage?
+Answer: DPS is the spine and CFS/PCI records join on trace_id. Coverage is evaluated on every window and missing downstream rows become unknown rather than assumed healthy. The candidate should not alert from a window that fails join-coverage or minimum-sample gates; it should emit a data-quality warning or trace-level degraded alert.
+
+6. Why are trace_id and span ids excluded from model features?
+Answer: They are identifiers, not behavioral measurements. Including them would let the model memorize incident traces or accidental identifier patterns and reduce generalization. They remain in the key frame, are used for joins and evidence, and are attached to scores after feature and model processing.
+
+7. Why did you choose layered detection rather than one Isolation Forest?
+Answer: One model may catch combinations but treats rare behavior as suspicious and gives weak operational explanations. Layer 1 gives a cheap, calibrated, explainable window signal based on latency and errors. Isolation Forest ranks request combinations. Layer 3 proposes a breach forecast using leading downstream signals. Alerts combine evidence instead of relying on an opaque single score.
+
+8. Why is trailing-window context safer than same-window context?
+Answer: Same-window features are available when evaluating a request only after the window closes, so they can leak target incident information into features. A trailing-window model uses only prior context and is suitable for online prediction. In the synthetic experiment, trailing context had 0.819 ROC-AUC versus 0.894 when same-window context leaked the incident.
+
+9. How did the hand-weighted score fail?
+Answer: It used guessed weights and cutoffs, had few possible discrete scores, and interacted badly with window size and traffic. Synthetic replay at threshold 4 found 2 of 8 incident windows with 9 false alerts. No setting among 135 synthetic configurations reached 0.8 recall with no more than 2 false alerts. It was also vulnerable to misclassifying propagated errors without a call tree. The project replaced it with baselines, gates, calibration, and span evidence.
+
+10. How would you calculate span self time?
+Answer: For a span, take its duration and subtract the union of all child interval coverage. Sequential or partially overlapping children should not be double-counted. In a DPS example of 280 ms with CFS 108 ms and PCI 221 ms, the remaining DPS self time is based on the interval covered by both children, not on the sum of both durations.
+
+11. How would you use span parentage to identify the exact hop?
+Answer: Start at the root, build parent-child relationships from span_id and parent_span_id, and calculate self time for every span. Prefer the originating 5xx span that has no 5xx child. Otherwise select the span with the largest self-time deviation from its service baseline. A low-confidence or partial tree should not produce a speculative hop.
+
+12. How would you handle orphan and partial trees?
+Answer: Mark missing parent, missing root, null duration, duplicate span, and late-arriving span conditions explicitly. Lower confidence and cap depth and fan-out. Re-stitch after late logs arrive. If the tree cannot support a hop, the alert should remain trace-level and say that the bottleneck layer is known while the exact hop is unknown.
+
+13. How would you build and maintain a frozen incident set?
+Answer: Separate real incident windows and affected traces from normal windows. Service owners assign incident start/end, responsible layer, responsible hop, severity, endpoint, data snapshot, and reviewer. Add independent review where possible. Split by time and incident lineage into development, test, and blind sets; never tune directly on test or blind data.
+
+14. How would you prevent data leakage in evaluation?
+Answer: Split windows chronologically and by incident lineage. Exclude future windows and incident labels from baseline fitting. Use only preceding context for online features. Attach IDs only after scoring. Keep synthetic incident labels and injected truth as evaluation metadata, never model features.
+
+15. What release gates are required before a baseline or model changes?
+Answer: Replay must meet precision at the fixed alert budget, recall, lead time, attribution accuracy, hop accuracy, false alerts per day, duplicate alert rate, end-to-end latency, and data-quality thresholds. Numeric gates should be calibrated on the frozen test set. A failure should block promotion and trigger rollback.
+
+16. How would you handle model or baseline drift?
+Answer: Monitor per-URI median and p95, per-layer error rates, traffic mix, join coverage, null-status rate, duplicate-span rate, span completeness, and hop reclassification. Build new baselines behind immutable versions and an active alias. Replay and shadow the new baseline, cut over atomically, preserve the old version for rollback, and alert on guardrail breach.
+
+17. What should an actionable alert contain?
+Answer: It should contain trace_id or window_id, risk score, anomaly flag, DPS URI, bottleneck layer, baseline and model versions, per-layer durations or error rates, contributing evidence, and a link to the relevant Splunk search. With spans it should add hop service, URI, span_id, parent_span_id, self time, hop share, rule, and tree completeness.
+
+18. How would you limit alert storms and false pages?
+Answer: Use a minimum-sample gate, join and span-quality gates, cooldown per trace_id and preferably per URI/layer, sustained-window rules, and fixed false-alert budgets. Alert once per incident where practical and attach the full hop evidence. Degraded data or low-confidence trees should not become false certainty or automatic paging.
+
+19. How would you productionize the job with retries, timeouts, and observability?
+Answer: Run bounded Splunk queries with timeouts and retries, record SPL and source-window IDs, validate schemas and volumes, and persist versioned manifests. Track P50/P95/P99 per stage, page on stalled ingestion or format changes, mark unavailable sources unknown, and support replay and atomic rollback. Use circuit breakers for Splunk and alert channels.
+
+20. What impact will you report only after real-data validation?
+Answer: Realized minutes saved, time-to-detection, time-to-first-hop, alert precision and recall, false alerts per day, hop accuracy, and on-call adoption. Synthetic output may demonstrate pipeline behavior and support a prototype claim, but it must not be represented as customer or production impact.
