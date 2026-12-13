@@ -1,0 +1,143 @@
+RAW SHAPES  dps (3552, 6)  cfs (3353, 2)  pci (3725, 3)
+{"timestamp": "2026-12-10T23:50:05.619Z", "trace-id": "2567c6b7b8ceb660", "spanId": "8c44a961c2b3f794", "parentId": "19a4f0231cf7f4e4", "requestURI": "/mychase-loan/request", "message": "... STATUS=[200] ... duration=44 ms"}
+{"@timestamp": "2026-12-10T23:50:05.625Z", "trace-id": "2567c6b7b8ceb660", "spanId": "799287b7acb13eb0", "parentId": "19a4f0231cf7f4e4", "message": "... STATUS=[200] ... duration=61 ms"} | POST /pci/tokenize HTTP/1.1
+
+=== PROFILE (before dedupe) ===
+
+[DPS] rows=3,552 unique_trace=3,552 uri_values=4
+  duration_ms min=73 p50=255 p95=574 p99=935 max=3475
+  status: {200: 3464, 400: 11, 500: 20, 502: 35, 503: 22}
+
+[CFS] rows=3,353 unique_trace=3,353 uri_values=2
+  duration_ms min=20 p50=139 p95=459 p99=905 max=3421
+  status: {200: 3285, 400: 26, 404: 7, 500: 27, 503: 8}
+
+[PCI raw] rows=3,725 unique_trace=3,396 uri_values=2
+  duration_ms min=9 p50=74 p95=215 p99=332 max=841
+  status: {200: 3580, 400: 3, 404: 3, 500: 11, 503: 38, 'null': 90}
+
+PCI duplicate traces: 329 (9.7% of unique traces)
+PCI null status rows: 90 (2.4%)
+
+=== PROFILE (after dedupe + -1 fill) ===
+
+[PCI clean] rows=3,396 unique_trace=3,396 uri_values=2
+  duration_ms min=9 p50=77 p95=221 p99=333 max=841
+  status: {-1: 75, 200: 3270, 400: 3, 404: 3, 500: 10, 503: 35}
+
+JOIN rows=3,552  dps->cfs coverage=94.4%  dps->pci coverage=95.6%
+lag ms: cfs min=2 max=19   pci min=2 max=24
+
+=== LATENCY BY DPS URI ===
+                                                 count   mean    std   min    50%    95%     99%     max
+dps_uri
+/digital-loan-submissions/activities/v3         1058.0  321.0  155.0  92.0  285.0  592.0   768.0  2273.0
+/digital-loan-submissions/eligible-accounts/v4   864.0  270.0  202.0  73.0  224.0  558.0  1104.0  3475.0
+/digital-loan-submissions/loans/v4              1105.0  295.0  180.0  86.0  255.0  586.0   936.0  2923.0
+/digital-loan-submissions/preferences/v1         525.0  280.0  157.0  88.0  241.0  518.0   928.0  1520.0
+
+=== STATUS BY DPS URI ===
+dps_status_code                                    200     400     500     502     503
+dps_uri
+/digital-loan-submissions/activities/v3         0.9849  0.0028  0.0028  0.0047  0.0047
+/digital-loan-submissions/eligible-accounts/v4  0.9433  0.0046  0.0162  0.0208  0.0150
+/digital-loan-submissions/loans/v4              0.9828  0.0036  0.0027  0.0072  0.0036
+/digital-loan-submissions/preferences/v1        0.9924  0.0000  0.0000  0.0076  0.0000
+
+fail-fast check: median dps ms ok=257  5xx=140
+
+=== CORRELATION (log durations, rows with both children) ===
+                 dps_duration_ms  cfs_duration_ms  pci_duration_ms
+dps_duration_ms             1.00             0.75             0.21
+cfs_duration_ms             0.75             1.00            -0.00
+pci_duration_ms             0.21            -0.00             1.00
+
+feature matrix (3552, 15); requests actually affected by an injected incident = 159 (4.5%); requests inside an incident window = 211
+
+LAYER 1 (10-min windows, robust z>4): windows=127 alerts=9 TP=8 FP=1 FN=0 precision=0.89 recall=1.00
+bottleneck attribution accuracy on detected incident windows: 1.00 (8 windows)
+                            n  inc_frac  dps_z_med_z  cfs_p95_z  pci_err_z  dps_5xx_z  alert_L1 layer_hat layer_true
+win
+2026-12-10 23:50:00-05:00  16       0.0         0.01       0.26       0.00       4.86      True      none
+2026-12-11 02:00:00-05:00  27       1.0         7.89       4.62       0.00       1.92      True       cfs        cfs
+2026-12-11 02:10:00-05:00  13       1.0        10.60       4.38       0.00       0.00      True       cfs        cfs
+2026-12-11 02:20:00-05:00  13       1.0        13.57       6.15       0.00       0.00      True       cfs        cfs
+2026-12-11 02:30:00-05:00  22       1.0        11.78       3.54       1.09       1.18      True       cfs        cfs
+2026-12-11 08:00:00-05:00  32       1.0        -3.12      -1.56       7.47       6.48      True       pci        pci
+2026-12-11 08:10:00-05:00  36       1.0        -1.69      -0.12       7.30       5.04      True       pci        pci
+2026-12-11 12:00:00-05:00  36       1.0         5.90      -0.35       0.00       0.00      True       dps        dps
+2026-12-11 12:10:00-05:00  32       1.0         5.50       1.31       0.00       0.81      True       dps        dps
+
+LAYER 2 request-only                              : ROC-AUC=0.764 PR-AUC=0.194
+LAYER 2 request + SAME-window context (leaky)     : ROC-AUC=0.894 PR-AUC=0.383
+LAYER 2 request + TRAILING-window context         : ROC-AUC=0.819 PR-AUC=0.292
+base rate of affected requests = 0.045
+
+top-10 scored requests (trace_id, uri tail, truth_hop):
+        trace_id                  uri truth_hop  score
+7fdd77866d9f4eaf eligible-accounts/v4       pci  0.714
+84e1d785d070918e eligible-accounts/v4       pci  0.709
+3029c4be93039018       preferences/v1       pci  0.691
+c857cb27685ea65e             loans/v4       pci  0.688
+4b94c774fc5456bb        activities/v3       pci  0.686
+1e804a4c7c43c2ab        activities/v3            0.679
+9eb6860303f74b06 eligible-accounts/v4       cfs  0.664
+9edb111f1c749afa        activities/v3       pci  0.658
+e2a5b31ed927eb2a             loans/v4       pci  0.633
+bbce14acdff414a4             loans/v4       pci  0.631
+
+=== SPAN TABLE === rows=10,630 traces=3,552 id lengths=[16]  orphan parents=0
+        trace_id          span_id   parent_span_id service                                            uri  start_ms  duration_ms  status_code
+003fe9a31b957cd6 1e4b07e9a4329a3f              NaN     dps /digital-loan-submissions/eligible-accounts/v4         0          430        200.0
+003fe9a31b957cd6 3a38355e60fde99a 1e4b07e9a4329a3f     cfs                           /mychase-loan/offers         6          375        200.0
+003fe9a31b957cd6 e88160667f8c8542 1e4b07e9a4329a3f     pci                                  /pci/tokenize        24           26        200.0
+003fe9a31b957cd6 5d96ce9e50ba74c3 e88160667f8c8542     pci                                  /pci/tokenize        46           22        200.0
+median self time ms by service (normal baseline): {'cfs': 139.0, 'dps': 89.0, 'pci': 70.0}
+
+HOP LOCALIZATION, oracle set (all affected traces, n=159): accuracy=0.836
+           accuracy   n
+truth_hop
+cfs           0.829  70
+dps           0.794  68
+pci           1.000  21
+confusion (rows=truth, cols=predicted):
+hop_service  cfs  dps  pci
+truth_hop
+cfs           58    4    8
+dps            9   54    5
+pci            0    0   21
+
+DETECTOR-DRIVEN: top-300 Isolation Forest traces -> 68 truly affected (precision 0.23); hop accuracy on those = 0.882
+example hop reports:
+        trace_id truth_hop hop_service               hop_uri      hop_span_id hop_parent_span_id  hop_self_ms  hop_share  hop_rule
+9855ade2b6691fb1       cfs         cfs /mychase-loan/request 02c9206d5798449b   524a23d834397406       1209.0       0.92 self_time
+e3f3f504805b68de       cfs         cfs /mychase-loan/request e33bcbc4041edff0   d0b1462491ac3f02        951.0       0.89 self_time
+9f10f6ff9962a05f       cfs         cfs /mychase-loan/request c420fb9fd224563b   7954d291227270a8        165.0       0.69 self_time
+hop service mix on non-incident traces: {'pci': 0.369, 'dps': 0.315, 'cfs': 0.315}
+partial trees (more than one root): 0
+
+=== LESSONS LEARNT: hand-weighted score 2*gated_error + 3*latency_extreme + 4*app_related_error (alert if score > 4) ===
+default config {'freq': '10min', 'gate_n': 20, 'lat_cut': 1000, 'lat_min': 2, 'err_min': 3, 'app_min': 2}: windows=127 incident_windows=8 TP=2 FP=9 FN=6
+                            n  e5  app5  lat  gated_error  latency_extreme  app_related_error  score
+win
+2026-12-11 02:00:00-05:00  27   2     2    5            0                1                  1      7
+2026-12-11 02:10:00-05:00  13   0     0    3            0                1                  0      3
+2026-12-11 02:20:00-05:00  13   0     0    4            0                1                  0      3
+2026-12-11 02:30:00-05:00  22   3     1    3            1                1                  0      5
+2026-12-11 08:00:00-05:00  32  10     0    0            1                0                  0      2
+2026-12-11 08:10:00-05:00  36  12     1    0            1                0                  0      2
+2026-12-11 12:00:00-05:00  36   0     0    0            0                0                  0      0
+2026-12-11 12:10:00-05:00  32   1     1    1            0                0                  0      0
+score values seen across all windows: {0: 105, 2: 4, 3: 3, 4: 4, 5: 1, 6: 9, 7: 1}
+
+one-factor sweeps (everything else at default); columns TP FP FN
+  threshold T              T=2: 4/14/4 | T=3: 2/13/6 | T=4: 2/9/6 | T=5: 1/9/7 | T=6: 1/0/7 | T=8: 0/0/8
+  gate_n (min requests)    gate_n=5: 2/10/6 | gate_n=10: 2/10/6 | gate_n=20: 2/9/6 | gate_n=30: 1/7/7 | gate_n=40: 1/3/7
+  lat_cut (ms)             lat_cut=600: 2/11/6 | lat_cut=800: 2/9/6 | lat_cut=1000: 2/9/6 | lat_cut=1500: 1/9/7 | lat_cut=2000: 0/9/8
+  window size              freq=5min: 1/0/15 | freq=10min: 2/9/6 | freq=15min: 2/11/4 | freq=30min: 1/17/2
+
+grid of 135 reasonable configurations: recall ranges 0.06-0.50, false alerts per run 0-20; configs with recall >= 0.8 and FP <= 2: 0 of 135
+default config, windows fired per injected incident: cfs_slowdown: 2/4 windows fired; pci_error_burst: 0/2 windows fired; dps_overhead_spike: 0/2 windows fired
+
+saved eda_overview.png
+
