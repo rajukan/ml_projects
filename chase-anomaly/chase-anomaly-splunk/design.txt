@@ -378,4 +378,384 @@ OPEN ITEMS BEFORE THIS IS FINAL
 - Data classification, access controls, credential handling, retention.
 - Cadence, scheduling and where scores and alerts are stored.
 - Team ownership and whether a tracing backend exists.
+- Exact definition, unit, gate, cutoff and threshold of the earlier weighted score, and the specific cases where it misfired.GATEWAY LATENCY EARLY WARNING - SYSTEM DESIGN (DPS TO CFS/PCI)
+Status: PROTOTYPE architecture with implemented components, plus proposed control framework
+Scope: Internal engineers and support owners who receive latency and error alerts for the DPS loan gateway and its downstream services CFS and PCI
+Goal: Detect and predict DPS latency or error breaches from Splunk traces, then pinpoint the exact application or hop responsible, by stitching span_id and parent_span_id for the flagged trace_id.
+IMPORTANT: This document separates implemented behavior from proposed controls and from baseline/target values that are not measured production results. The project is a prototype and is not claimed to be running in production.
+Status legend: IMPLEMENTED = code or queries exist in the project and run on prototype data. PROTOTYPE = exercised only on SYNTHETIC data (code.md). PROPOSED = design intent, not built. TO CONFIRM = not known from the material provided.
+----------------------------------------------------------
+1. BUSINESS CONTEXT AND SUCCESS
+Problem
+DPS is the customer-facing loan API. Each DPS call fans out to CFS (loan offers and request) and PCI (account-lookup and tokenize). When either downstream service slows or errors, DPS slows for the customer. Before this work, detection meant reading three separate Splunk indexes by hand, each with its own log format, joined only by trace id, so the team learned about slowdowns after customers did. TO CONFIRM: current time-to-detect and how incidents are found today.
+Users and scope
+Primary users are engineers and support owners who receive alerts. The system predicts whether DPS latency or errors will breach a threshold in the next predict_window, explains the bottleneck layer (CFS, PCI or DPS's own overhead), and alerts using the downstream signal that moves first. After an anomaly is found by trace_id, a span table is stitched into a call tree to name the exact hop. It does not claim root-cause certainty, automated remediation, or coverage beyond DPS, CFS and PCI.
+Success dimensions
+- Quality: alert precision at a fixed alert volume, recall of labeled degradation windows, bottleneck attribution accuracy, hop localization accuracy.
+- Quality evidence: frozen incident set, replay results, reviewer agreement on labels, false alerts per day.
+- Speed: lead time (minutes between alert and DPS breach); the job finishes inside its cadence. TO CONFIRM target lead time and cadence.
+- Productivity: reduction in time from alert to the responsible hop (time-to-first-hop).
+- Reliability: query success, join coverage, low null and duplicate rates, safe no-alert or degraded behavior on bad data.
+- Auditability: versioned queries, baselines, models, thresholds, span-stitching rules, and trace-linked evidence on every alert.
+Baseline and impact measurement
+The material contains no time-to-detect baseline or target, so no realized benefit may be claimed.
+For each incident, measure:
+- Baseline detection minutes: time from onset to first human awareness, from comparable past incidents.
+- Assisted detection minutes: time from onset to alert, plus alert-to-hop minutes.
+- Minutes saved per incident = baseline minutes - assisted minutes.
+- Hours saved per period = (minutes saved per incident * incident count) / 60.
+- Triage reduction = 1 - (assisted minutes to identify the responsible service / baseline minutes).
+- False-alert burden = false alerts per day after cooldown, and reviewer minutes per false alert.
+- Adoption = alerts acted on / alerts sent.
+- Report incident counts and sample size with every measured result.
+No savings number should be promoted until baseline and post-change samples use the same incident classes and measurement method.
+----------------------------------------------------------
+2. END-TO-END ARCHITECTURE
+The flow, per rolling window:
+1. IMPLEMENTED: SplunkConnector runs one SPL query per service over a rolling 20-minute lookback.
+2. IMPLEMENTED: DPS (index cfs_digital_88082) uses native fields renamed to time, trace_id, uri, status_code, duration_ms; epoch-ms time is built from the timestamp string.
+3. IMPLEMENTED: PCI (index ci_pci_111663, sourcetype ci_pci_ci_mcl_aws_hec_st) and CFS (index cfs_ci_aws_110402, sourcetypes cfs_mychase_loan_request_aws_st and cfs_mychase_loan_offers_aws_st) use rex on the raw JSON log for timestamp, trace-id, requestURI, STATUS and duration.
+4. IMPLEMENTED: PCI cleaning keeps the longest duration and the first non-null status per trace, and fills null status with -1.
+5. IMPLEMENTED: DPS, CFS and PCI are joined on trace_id (16 hex characters).
+6. PROTOTYPE: features, key-frame split, Layer 1 window baseline, Layer 2 Isolation Forest, bottleneck flag (synthetic data in code.md). TO CONFIRM which of these exist in the repo.
+7. PROPOSED: for flagged trace_ids, a bounded span lookup returns span_id and parent_span_id rows; the tree is stitched and the hop is localized. PROTOTYPE on synthetic data.
+8. IMPLEMENTED: alerts through alerts/models.py (stores trace_id), manager.py (cooldown per trace) and email, webhook and Teams channels. Action text: "Review full distributed trace for slowest span".
+Trace tree for one request (from the walkthrough)
+trace 375e701b758dd084
+  span A  DPS  /digital-loan-submissions  280 ms  parent: none (root)
+    span B  CFS  /mychase-loan/offers  108 ms  parent: A
+    span C  PCI  /pci/account-lookup  221 ms  parent: A
+      span D  PCI (second span)  156 ms  parent: C
+Today the queries extract trace_id only, so the join is flat. DPS, CFS and PCI rows are matched only because they share trace_id.
+Ingestion phases
+1. Source acquisition: pull from the three indexes; record SPL text, index, sourcetype, window start and end, run id. PROPOSED: persist the raw pull so a window can be replayed.
+2. Extraction and profiling: compute schemas, row counts, null rates, duplicate rates and join coverage per window. PROPOSED to log every run.
+3. Validation: reject or flag windows that fail required-field, row-count, join-coverage, null-status or duplicate-span gates.
+4. Cleaning and canonicalization: IMPLEMENTED dedupe and -1 fill, epoch-ms and US/Eastern conversion. PROPOSED: canonical uri list and status classes.
+5. Enrichment: PROPOSED add span_id and parent_span_id (16 hex each) plus span start time and service. Real field names (likely spanId, parentId or X-B3-SpanId) TO CONFIRM by someone with Splunk access.
+6. Segmentation: the retrieval unit is one joined request row keyed by trace_id; the window unit is one window per layer; the span unit is one span row keyed by trace_id and span_id.
+7. Deduplication: IMPLEMENTED for PCI by trace. PROPOSED: dedupe by span_id, and classify a second span as retry, child call or repeated log line from parent_span_id.
+8. Feature serialization: PROPOSED deterministic feature order with a versioned schema.
+9. Staging: PROPOSED write scored windows, joined rows and span tables to a versioned store.
+10. Validation and promotion: PROPOSED baselines promoted by atomic alias only after offline replay passes gates.
+11. Retirement: PROPOSED keep the prior baseline for rollback until retention and rollback windows expire.
+Baseline and model storage strategy (PROPOSED)
+- Immutable versioned baselines and model artifacts (for example baseline-vNN) behind a stable active alias; the scorer always reads the alias.
+- Audit manifest with source window ids, row counts, SPL version, feature schema version, model version, thresholds, span-stitching rule version and checksums.
+- Shadow a new baseline on production traffic before cutover; the alias stays on the old baseline if any guardrail fails.
+Security boundaries
+TO CONFIRM: data classification of the PCI-sourced logs, Splunk index access controls, how the Splunk credential is stored. Design stance: trace_id, span ids and uri are the only identifiers carried into alerts; no customer or account fields enter features or alert text.
+----------------------------------------------------------
+3. GOVERNED DATA AND FEATURE UNITS
+Canonical source classes
+- DPS request log (one row per customer request)
+- CFS downstream log (one row per trace, no duplicates observed)
+- PCI downstream log (one or two spans per trace)
+- Span table (PROPOSED): one row per span with trace_id, span_id, parent_span_id, service, uri, start time, duration, status
+- Alert history and cooldown state
+- Synthetic or injected incident sets (always flagged synthetic, never used as production evidence)
+Record identity
+Every joined row carries trace_id, source index, sourcetype, window id, extraction version and refresh timestamp. Every span row carries trace_id, span_id and parent_span_id, all 16 hex characters; the root span has no parent.
+Observed profile (IMPLEMENTED data from the walkthrough)
+ source  rows   unique traces  uri values  status mix                                                    duration_ms
+ DPS     3,552  3,552          4           200 97.5%, 5xx 2.2%, 4xx 0.3%                                 per endpoint about 150-380 typical
+ PCI     3,723  3,394          2           200: 3,588, null: 90, 500: 15, 400: 14, 503: 13, 404: 3       min 9, p50 77, p95 221, p99 318, max 1,141
+ CFS     3,363  3,363          2           200: 3,298, 500: 26, 400: 20, 503: 16, 404: 3                 min 20, p50 137, p95 380, p99 894, max 3,490
+The DPS table is described as a synthetic stand-in for a real pull. CFS rows land 2-20 ms after the DPS request and PCI rows 2-25 ms. PCI duplicates: 329 traces (9.7%). PCI null status: 90 rows (2.4%).
+Example joined row (Python literal, illustrative)
+row = {
+ "trace_id": "375e701b758dd084",
+ "window_id": "w_2026-12-10T18:50",
+ "dps": {"span_id": "a1b2c3d4e5f60718", "parent_span_id": None, "uri": "/digital-loan-submissions", "duration_ms": 280, "status_code": 200},
+ "cfs": {"span_id": "b2c3d4e5f6071829", "parent_span_id": "a1b2c3d4e5f60718", "uri": "/mychase-loan/offers", "duration_ms": 108, "status_code": 200},
+ "pci": [{"span_id": "c3d4e5f607182930", "parent_span_id": "a1b2c3d4e5f60718", "uri": "/pci/account-lookup", "duration_ms": 221, "status_code": 200},
+         {"span_id": "d4e5f60718293041", "parent_span_id": "c3d4e5f607182930", "uri": "/pci/account-lookup", "duration_ms": 156, "status_code": 200}],
+ "keep_after_dedupe": {"pci_duration_ms": 221, "pci_status": 200},
+ "extraction_version": "spl_v1", "refresh_ts": "2026-12-10T19:10:00Z"
+}
+The span ids shown are illustrative. With span ids, the second PCI span is a child of the first (a nested call), not a duplicate to be discarded blindly.
+Structure-aware units
+- Request row: one trace_id joined across layers; keep the raw message for audit.
+- Window unit: per layer (and per uri where volume allows) over the rolling window, for p95, max, error rate and count.
+- Span unit: complete spans only; never split a span from its parent link or its duration.
+- Never aggregate across uris before baselining.
+Quality gates before scoring
+- Required fields present. IMPLEMENTED for DPS (where-filter drops nulls on TimeStamp, b3TraceId, endpoints, httpCode, responseTimeMs).
+- Duplicate detection completed. IMPLEMENTED for PCI by trace.
+- PROPOSED: null-status rate within bound; a rising -1 rate is flagged as a pipeline-health anomaly, not a latency anomaly.
+- PROPOSED: join coverage within bound. Row counts differ (3,552 / 3,363 / 3,394 unique), so full coverage cannot be assumed. TO CONFIRM on real data.
+- PROPOSED: span table completeness (share of flagged traces with exactly one root, no orphan parents).
+- PROPOSED: synthetic data excluded from production baselines.
+Incremental refresh
+Each window produces new rows and new baseline candidates. Old baselines remain until cutover and are never silently overwritten. Expired windows leave the active baseline without destroying audit history.
+Near-zero-downtime baseline strategy
+Scoring and baseline building are separate. The scorer reads the active alias while a new versioned baseline is built, replayed against frozen windows, shadowed, and only then switched atomically. The prior baseline stays read-only for rollback; a guardrail breach keeps the alias on the old baseline.
+----------------------------------------------------------
+4. FEATURES, LAYERED DETECTION AND SPAN STITCHING
+Feature set (PROTOTYPE)
+- Into the model, numeric only: dps_ms, cfs_ms, pci_ms, cfs_share, pci_share, dps_minus_max, has_cfs, has_pci, per-layer error flags, status_missing_pci, hour of day (sin, cos), per-uri robust z of log DPS latency.
+- Excluded: trace_id, span ids, raw time. They sit in a key frame with the same row order as X and are re-attached to scores by position.
+- Versioning: feature schema, baseline, model and threshold ids are recorded on every score.
+Layered detection
+- Layer 1, window baseline: robust z (median and MAD) over 10-minute windows on four signals: per-uri DPS latency z, CFS p95, PCI error rate, DPS 5xx rate. Explainable first alert.
+- Layer 2, multivariate model: Isolation Forest on request features plus trailing-window context (previous window only). Catches combinations such as normal DPS time with an abnormal CFS share.
+- Layer 3, predictive: forecast whether DPS p95 or error rate breaches a threshold in the next predict_window using the CFS and PCI signals that move first. PROPOSED, not prototyped.
+- Combining: alert only when layers agree above a calibrated rule, or when Layer 1 alone exceeds a high-confidence bound. Calibrate on a labeled set; do not hard-code thresholds.
+Why layered rather than one score
+- Latency is heavy-tailed (CFS p50 137 ms versus p99 894 ms, max 3,490 ms) and endpoint-specific, so a global threshold is noisy or blind.
+- Failures can be fast (DPS 5xx rows near 92-126 ms), so errors need their own signal.
+- A slow CFS also slows DPS (log-correlation 0.75 in the prototype), so attribution checks downstream signals before DPS.
+Span stitching and hop localization (PROPOSED; PROTOTYPE on synthetic spans)
+Stage 1, detect: the trace_id-level detector flags an anomalous request or window and emits trace_ids.
+Stage 2, span lookup: for each flagged trace_id, a bounded query returns one row per span: trace_id, span_id, parent_span_id, service, uri, start time, duration, status. The list is capped and the lookback is short.
+Stage 3, stitch: build the tree per trace_id from span_id and parent_span_id. The root has no parent. Example: DPS span A is the root; CFS span B and PCI span C have parent A; the second PCI span D has parent C.
+Stage 4, localize: self time of a span = its duration minus the time covered by its children (union of child intervals, so parallel and sequential calls are both handled). The reported hop is the error origin if any span has a 5xx status and no 5xx child; otherwise it is the span whose self time is most above its service's normal self time. Example: DPS 280 ms with children covering 221 ms leaves 59 ms of DPS self time, so PCI is the main contributor.
+Output: the alert gains hop fields (service, uri, span_id, parent_span_id, self_time_ms, hop_share of the root duration, hop rule), so the action becomes "look at this hop" instead of "review the whole trace".
+What this replaces: the appears_parallel heuristic (parallel versus sequential becomes exact from start and end times) and the by-trace PCI duplicate rule (dedupe and retry detection use span_id).
+Failure cases designed for: missing parent (orphan span; mark a partial tree and lower confidence), root missing, clock skew between hosts (compare within a service and rely on parent-child ordering rather than absolute cross-host time), late-arriving logs (re-stitch next window), duplicate span_id rows (keep one), null duration or status, and very large traces (cap depth and fan-out).
+Hard filters and soft boosts
+- Hard: exact uri key for baselines, status class, minimum window sample size, data-quality gates passing.
+- Soft: hour of day, day of week, recent deployment windows (TO CONFIRM source).
+Measured fallback behavior
+- If a window has too few rows, a failed quality gate or low join coverage, do not alert; emit a data-quality notice.
+- If the multivariate layer is unavailable, fall back to Layer 1 only.
+- If the span lookup fails or the tree is partial, alert at trace level with the Layer 1 bottleneck layer and mark the hop as unknown.
+- Confidence comes from test-calibrated signals (baseline deviation, model score margin, layer agreement, sample size, join coverage, tree completeness), not a single z-score.
+When detection results look wrong
+1. Log the window, per-layer values, baseline and model version, flagged trace_ids, tree completeness and which gates passed.
+2. Classify the failure: stale baseline, endpoint mix change, join gap, duplicate or null contamination, seasonality, small-sample window, span gap, genuinely new behavior.
+3. Fix by type: rebuild baseline for drift; repair joins for coverage; adjust dedupe or regex for contamination; add a minimum-sample gate for small windows; repair span extraction for span gaps.
+4. Compare precision, recall, lead time, attribution and hop accuracy before and after on the frozen replay set.
+5. Promote only if those improve without added false alerts or latency.
+Alternatives considered (PROPOSED rationale)
+- Static thresholds: simplest; rejected as the sole method because of heavy tails and per-endpoint differences.
+- Splunk-native anomaly features: strong operationally. TO CONFIRM availability and whether evaluated.
+- Supervised classifier: no incident labels and rare errors; revisit once a labeled incident set exists.
+- Hand-weighted additive score (the earlier approach, section 12): rejected after it proved brittle.
+- Full distributed-tracing backend (for example a tracing UI): gives hops directly, but the project works from Splunk logs; this design reproduces hop localization from log spans. TO CONFIRM whether a tracing backend exists.
+----------------------------------------------------------
+5. ALERTING, EVIDENCE AND SAFETY
+Alert contract
+Fields: trace_id (IMPLEMENTED), risk score, anomaly flag, bottleneck layer, uri, per-layer durations, baseline value, window id, baseline and model version; PROPOSED hop fields: hop service, hop uri, hop span_id, parent_span_id, self_time_ms, hop_share, hop rule, tree completeness. Channels: email, webhook, Teams (IMPLEMENTED). Cooldown per trace_id in manager.py (IMPLEMENTED). Action text (IMPLEMENTED): "Review full distributed trace for slowest span".
+Evidence requirement
+- Every alert links to evidence: a Splunk search by trace_id across the three indexes, the contributing rows (index, sourcetype, time), the baseline value used, and the span rows behind the hop.
+- A bottleneck or hop claim requires the per-layer shares or span self times behind it. An alert with missing layer or span data must not state a hop.
+- Evidence is valid only if the rows belong to the governed window, the baseline version is active and the quality gates passed.
+Low-confidence and unsupported behavior
+Do not alert, or mark low-confidence for a human, when:
+- window sample size is below minimum (a 16-request window produced the one false alert in the prototype);
+- null-status or duplicate rate breaches its gate;
+- join coverage is below bound;
+- the baseline is stale or missing for that uri;
+- layers disagree and none exceeds the high-confidence bound;
+- the span tree is partial or the hop cannot be assigned.
+The message says what is missing and who to ask. It does not guess a cause.
+Historical decision review
+Past alerts and human outcomes (acted on, false positive, ignored) form the audit baseline. They are not ground truth until reviewed, because a missed alert has no record.
+Alert hygiene
+IMPLEMENTED cooldown per trace_id. PROPOSED additional cooldown per uri and layer to avoid alert storms during a sustained incident, and one alert per incident window with the hop attached.
+----------------------------------------------------------
+6. TAXONOMY AND DRIFT GOVERNANCE
+Taxonomies (versioned; each has owner, effective date, source and decision record)
+- Endpoint taxonomy: DPS loan endpoint URIs (4 observed), CFS /mychase-loan/offers and /mychase-loan/request, PCI /pci/account-lookup and /pci/tokenize.
+- Status classes: 2xx, 4xx, 5xx, plus -1 for unmatched status (a data-quality class, not an HTTP class).
+- Layer taxonomy: DPS own overhead, CFS, PCI.
+- Bottleneck and hop categories: CFS, PCI, DPS overhead, indeterminate.
+- Span roles: root, child, nested child (second PCI span under the first), retry or repeated log line (decided by span_id).
+Ownership (TO CONFIRM actual teams)
+- Service owners (DPS, CFS, PCI): endpoint list and expected behavior.
+- Data engineering: SPL, regex, field mappings, span extraction and extraction versions.
+- Observability or SRE: alert routing, cooldown and severity rules.
+- ML engineering: baselines, thresholds, models and reclassification monitoring.
+Review triggers
+- scheduled quarterly review;
+- a new endpoint or unmapped uri;
+- a rise in null-status or duplicate-span rate;
+- a large baseline shift after a deployment or service change;
+- repeated false alerts or missed incidents;
+- a log format change (rex stops matching);
+- a rise in partial span trees.
+Drift metrics
+- unmapped-uri rate: rows whose uri is not in the endpoint taxonomy;
+- null-status rate: observed 2.4% on PCI (90 of 3,723), tracked per window;
+- duplicate-span rate: observed 9.7% on PCI (329 of 3,394 traces), tracked per window;
+- join coverage: DPS rows with a CFS match and with a PCI match;
+- span completeness: flagged traces with one root and no orphan parents;
+- baseline drift per uri: change in median, p95 and error rate versus the active baseline;
+- hop reclassification rate: share of flagged traces whose hop changes under a new baseline, rule or model version;
+- alert rate, false-alert rate and low-confidence alert rate per day.
+No baseline, threshold or taxonomy change is published directly to production. A decision record states the changed concept, rationale, evidence, backward compatibility, rollback behavior and approval.
+----------------------------------------------------------
+7. ALERT TRIAGE SCORING AND HUMAN SIGN-OFF (PROPOSED)
+Anomaly scores draft a severity; they are not the final decision maker.
+Example weighted triage rubric (weights are illustrative and not calibrated)
+- Customer impact (DPS latency or error breach, or predicted breach): 30%
+- Persistence across consecutive windows: 20%
+- Hop confidence (complete tree, clear self-time or error origin): 20%
+- Error versus latency severity: 15%
+- Data quality of the evidence (join coverage, null rate, sample size): 15%
+Weights and thresholds are versioned and must pass the sensitivity test in section 12 before use; the earlier hand-weighted score is the cautionary example. A single critical failure, such as sustained 5xx on the customer-facing API, may override the weighted sum.
+Triage process
+1. Extract structured facts: window signals, flagged trace_ids, hop report.
+2. The detector drafts a score and severity with the contributing signals.
+3. A deterministic validator independently checks data-quality gates and tree completeness.
+4. An on-call engineer reviews, acknowledges, and labels the alert true, false or ignored.
+5. Labels and overrides are recorded and used for calibration and for the incident set.
+6. Disagreements and overrides are adjudicated.
+Calibration
+- Keep stratified historic incidents with reviewed layer and hop labels.
+- Repeat calibration after any baseline, rule or model change.
+- Use dual review for high-impact incidents.
+- Report agreement and disagreement by layer.
+- Investigate systematic bias, such as alerts always blamed on one service.
+Audit trail
+Store window id, flagged trace_ids, SPL and extraction versions, baseline, model and threshold versions, per-layer values, span rows and stitching rule version, severity draft, reviewer identity or role, label, overrides, timestamps and outcome. Secrets and unnecessary identifiers are not copied into the record.
+----------------------------------------------------------
+8. EVALUATION AND TESTING
+Frozen incident set (golden-set analogue)
+A curated evaluation set separate from production scoring. It records human-reviewed expected behavior for a fixed set of windows and traces; it does not claim every historical window is correct.
+Source selection
+- Select historical windows that cover normal traffic, each known incident, small-sample windows, deployments, dependency outages, and traffic spikes.
+- Include stale-baseline, duplicate-span, null-status, missing-span and late-log cases.
+- Exclude customer data; keep only trace_id, span ids, uri, status and durations.
+- Keep hard cases in a separate split so they cannot inflate aggregate metrics.
+- Record category counts in a dataset manifest.
+Annotation process
+1. A service owner marks the incident start and end and the responsible layer.
+2. The owner marks the responsible hop (service, uri, span) for sampled traces.
+3. A second reviewer labels independently where feasible; disagreements are adjudicated by a lead.
+4. The reviewer records the expected behavior: alert, no alert, or low-confidence.
+5. Each label is tied to the Splunk snapshot and extraction version used, so later log changes do not silently change ground truth.
+Record fields
+Stable id and dataset version; window or trace reference; expected alert behavior; responsible layer and hop; severity label; request category and risk tier; source snapshot version; reviewer roles, timestamps and adjudication result.
+Splits and leakage prevention
+- Split by time and incident lineage, not at random; use frozen development, test and optional blind partitions.
+- Do not tune thresholds, baselines or hop rules on the test partition.
+- Record labels before the tested version runs.
+- Store an immutable manifest with checksums, split assignment, schema version and creation date.
+- Features never include trace_id, span ids or raw time; context features use past windows only.
+How the set is used
+- Detection tests compare alerts with labeled windows: precision at alert volume, recall, lead time, false alerts per day.
+- Attribution tests compare the layer flag with the labeled layer.
+- Hop tests compare the localized hop with the labeled hop, overall and by layer.
+- Every baseline, rule, feature or model change runs against the same frozen development set first.
+- The test partition is reported once per release with aggregate and per-category results.
+- Production alerts join the incident set only after human review.
+- Periodic blind samples test generalization.
+Detection metrics
+- Precision at alert volume: share of alerts that are real incidents at a fixed alerts-per-day budget.
+- Recall: share of labeled incident windows alerted.
+- Lead time: minutes between alert and breach; negative if late.
+- Attribution accuracy: layer flag versus label.
+- Hop accuracy: localized hop versus labeled hop, with a confusion matrix.
+- Time-to-first-hop: minutes from alert to a named hop.
+- Duplicate alert rate and false alerts per day after cooldown.
+Data and system metrics
+Join coverage, null-status rate, duplicate-span rate, span completeness, SPL query latency, scoring latency, stitching latency.
+Prototype results (SYNTHETIC, seed 42; see code.md; not production results)
+- Join coverage 94.4% for CFS and 95.6% for PCI by construction.
+- Layer 1 over 127 windows: 9 alerts, 8 true incident windows caught, 1 false alert, 0 missed; precision 0.89, recall 1.00; attribution 8 of 8. The false alert is a 16-request window; the result reflects large, clean synthetic incidents.
+- Layer 2 Isolation Forest, ROC-AUC on 159 affected requests (base rate 0.045): 0.764 request-only, 0.894 with same-window context (leaks), 0.819 with trailing-window context (the honest figure).
+- Hop localization over all 159 affected traces: accuracy 0.836 (CFS 0.829, DPS 0.794, PCI 1.000); 0.882 on the 68 truly affected traces among the detector's top 300.
+- Hop output on non-incident traces is arbitrary, so it is reported only for flagged traces.
+Release gates
+No baseline, rule, model or threshold change proceeds if it breaches: precision at alert volume, recall, lead time, attribution or hop accuracy; false alerts per day; duplicate alert rate; scoring latency; or any data-quality gate. Numeric thresholds are fixed only after calibration on the frozen incident set, with test-split size and confidence intervals reported.
+Testing cadence
+- unit tests for regex extraction, dedupe, join and self-time calculation;
+- offline replay on the frozen set for every change;
+- shadow mode against live traffic before alias cutover;
+- periodic fault-injection tests (slow CFS, PCI error burst, DPS overhead spike, missing spans, late logs);
+- periodic source-freshness and format-change tests.
+Guardrail rollback
+A change is stopped if false alerts, latency, data-quality or missed-incident guardrails breach. Rollback restores the last known baseline alias, rule set and model.
+----------------------------------------------------------
+9. PERFORMANCE AND RELIABILITY
+Latency stages
+Measure P50, P95 and P99 for: SPL pull per service, rex extraction, clean and dedupe, join, feature build, Layer 1, Layer 2, span lookup, stitching, alert send, and end-to-end window.
+Target
+The job finishes within its schedule interval with margin, and an alert is raised within a few minutes of a breach. TO CONFIRM cadence and target lead time.
+Resilience
+- timeouts and bounded retries on each Splunk query;
+- caps on rows per query and on flagged trace_ids per span lookup;
+- if one service query fails, score what is available and mark the missing layer unknown rather than assuming healthy;
+- degraded behavior is explicit: trace-level alert without a hop when spans are unavailable;
+- no fallback to guessed causes;
+- circuit breaker on Splunk, alert channels and the span store;
+- cooldown and backpressure to avoid alert storms.
+----------------------------------------------------------
+10. OBSERVABILITY AND OPERATIONS
+Dashboards
+Track row counts per source, join coverage, null-status and duplicate rates, span completeness, alert rate, false-alert rate, acknowledgment time, lead time, scoring and stitching latency, query errors and cost.
+Alerts
+Page on pipeline stalls, source ingestion failure, a rex format break (sudden null-status spike), join coverage collapse, stitching failure, alert-channel failure, and abrupt drift in baseline or hop reclassification rates.
+Owners
+- Pipeline and reliability owner: SplunkConnector, schedule, availability.
+- ML owner: baselines, models, thresholds, hop rules.
+- Data owner: SPL, extraction, source quality, span fields.
+- Service owners (DPS, CFS, PCI): endpoint taxonomy and incident labels.
+Operations
+All baseline, model, threshold, feature and rule changes use versioned configuration and rollback. Every production incident has a trace and span evidence trail that can be reproduced from the audit record. TO CONFIRM data retention rules.
+----------------------------------------------------------
+11. INTERVIEW WALKTHROUGH
+Anomaly detection walkthrough
+Explain the problem (DPS depends on CFS and PCI), the three Splunk sources joined on a 16-hex trace_id, the cleaning decisions (PCI duplicates and null status), per-endpoint robust baselines, a multivariate layer with trailing-window context, and the predicted-breach layer. State plainly that the project is a prototype and that numbers shown are synthetic.
+Span stitching walkthrough
+Explain that detection works at trace level, then flagged trace_ids pull a span table; parent_span_id builds the call tree; self time and error origin name the hop. Walk the example: DPS 280 ms, CFS 108 ms, PCI 221 ms, nested PCI 156 ms. State the failure cases (orphans, clock skew, late logs).
+Data quality walkthrough
+Explain the 9.7% duplicate PCI traces, the 2.4% null statuses, the -1 fill, why a rising -1 rate is a pipeline alert, and how span_id turns a dedupe rule into a retry-versus-child decision.
+Wrong alert walkthrough
+Explain the small-sample false positive, minimum sample gates, layer agreement, tree completeness, cooldown, and human sign-off with labels fed back into the incident set.
+Impact walkthrough
+Frame the problem with detection delay and customer impact. Do not report realized savings until baseline and assisted samples are collected. State the formulas for minutes saved and time-to-first-hop, the incident volume and the measurement period.
+Lessons learnt walkthrough
+Explain the earlier hand-weighted additive score, why it was brittle (hand weights, few discrete values, interacting gates, absolute cutoffs, guessed error cause), the synthetic sensitivity evidence, and what replaced it (robust baselines, layer agreement, calibration, span-based error origin). Present it as a lesson that shaped the design, with specifics TO CONFIRM from your own experience.
+Productionization walkthrough
+State what is implemented (queries, cleaning, join, alert code), what is prototype only (detectors, hop localization on synthetic data), and the plan: real data pull, frozen incident set, trailing-window predict target, span extraction, shadow mode, release gates.
+----------------------------------------------------------
+12. LESSONS LEARNT: THE HAND-WEIGHTED SCORE WAS BRITTLE
+What it was
+An earlier approach scored each window (or request; TO CONFIRM) with a hand-weighted sum, described as about: score = 2 * gated_error + 3 * latency_extreme + 4 * app_related_error, and raised an alert when the score exceeded a threshold. TO CONFIRM: exact term definitions, the gate, the extreme-latency cutoff, the unit it was scored on, the threshold, and where it was used.
+Verdict
+It was brittle, and that experience shaped the current design. TO CONFIRM: the specific cases in which it misfired (missed incidents, alert storms, thresholds that needed constant retuning).
+Why a rule of this shape is brittle (design analysis)
+- Hand-chosen weights and threshold: nothing ties 2, 3 and 4 or the cutoff to data, so the rule works only near the conditions it was tuned on.
+- Few discrete score values: three binary-like terms give only a handful of possible scores, so the threshold behaves like a cliff; a small change in one gate flips alerts on or off.
+- Gates and cutoffs interact: the minimum-volume gate, error counts and the extreme-latency cutoff all move the outcome, and each depends on window size and traffic level.
+- Absolute cutoffs ignore endpoint and time of day: heavy-tailed latency and per-endpoint baselines mean one extreme-latency cutoff is too low for some endpoints and too high for others.
+- Error cause is guessed: labeling an error "application related" without a call tree misclassifies errors that propagate from a downstream service, so the heaviest weight lands on the wrong cases.
+- Small-sample windows: a few requests can trip the score; a 16-request window produced a false alert in the robust-baseline prototype as well.
+- Not explainable beyond the score: it says that something crossed a line, not which hop or why.
+- Hard to maintain: every traffic change, deployment or new endpoint invites retuning, and no evaluation harness existed to prove a retune helped.
+Evidence from the prototype (SYNTHETIC, seed 42; term definitions ASSUMED, see code.md Part 8; threshold 4, 10-minute windows)
+- 2 of 8 incident windows caught, 9 false alerts, 6 missed.
+- Windows fired per incident: CFS slowdown 2 of 4, PCI error burst 0 of 2, DPS overhead spike 0 of 2.
+- Cause by incident: the PCI burst scores only 2 because its DPS 5xx have a downstream 503, so the application-related term stays 0; the DPS overhead spike rarely exceeds the extreme-latency cut; the false alerts are baseline DPS 5xx on eligible-accounts that have no downstream error and are scored as application-related.
+- Sensitivity: threshold from 2 to 8 moves TP/FP/FN from 4/14/4 to 0/0/8. Window size alone moves it from 1/0/15 (5 minutes) to 1/17/2 (30 minutes). Across 135 reasonable configurations recall ranged 0.06 to 0.50 and false alerts per run 0 to 20; none reached recall of at least 0.8 with at most 2 false alerts. There is no stable setting.
+- Caveat: this tests the shape of the rule on synthetic data with assumed definitions; it is an illustration, not a measurement of the original rule.
+What replaced it
+- Per-endpoint robust baselines (median and MAD) on window signals instead of absolute cutoffs.
+- Layer agreement and a minimum-sample gate instead of a single additive score.
+- Trailing-window context so the score uses only what an online system knows.
+- Downstream-first attribution, then span stitching so the application-related versus propagated error decision comes from the call tree (error origin), not a guess.
+- Calibration of thresholds on a frozen, time-split incident set with replay, shadow mode and release gates, and versioned thresholds with rollback.
+What was kept
+- The gate idea, now an explicit data-quality and minimum-sample gate.
+- The error-origin idea, now exact from parent_span_id.
+- A severity ordering, now a triage rubric whose weights are calibrated and reviewed by humans.
+Rules going forward
+- No hand-set weights or thresholds go to production without calibration on the frozen incident set.
+- Every scoring rule must pass a sensitivity sweep (threshold, gates, cutoffs, window size) and report the spread of results, not one tuned point.
+- A rule must be explainable to the on-call engineer: which signal, which hop, which baseline.
+- Every threshold change goes through replay, shadow mode and a decision record.
+----------------------------------------------------------
+OPEN ITEMS BEFORE THIS IS FINAL
+- Time-to-detect baseline and target lead time.
+- Which detector pieces exist in the repo versus only in the walkthrough.
+- Real DPS data and real baselines.
+- Real span and parent id field names and where the span table comes from.
+- Join coverage and span completeness on real data.
+- Predict_window length and the breach threshold.
+- Data classification, access controls, credential handling, retention.
+- Cadence, scheduling and where scores and alerts are stored.
+- Team ownership and whether a tracing backend exists.
 - Exact definition, unit, gate, cutoff and threshold of the earlier weighted score, and the specific cases where it misfired.
